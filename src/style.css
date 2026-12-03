@@ -732,6 +732,15 @@ button.danger svg.ti,
     gap: 6px;
     padding: 3px 6px;
     cursor: pointer;
+    /* Long options stay on one line in the closed menu, ending in "…". */
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* The list itself shows the full texts. */
+  option {
+    white-space: normal;
   }
 
   select:hover {

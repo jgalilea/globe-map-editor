@@ -1,3 +1,4 @@
+import { LANGS, getLang, setLang, t, translateDefault, type Lang } from './i18n';
 import { Editor, type EditorHost, type Tool } from './editor';
 import type { UV } from './geo';
 import { pathLength, polygonArea, uvToLatLon } from './geo';
@@ -64,24 +65,24 @@ interface Autosave {
 const MAX_EXPORT_WIDTH = 8192;
 
 const TOOLS: Array<{ id: Tool; name: string; key: string; icon: IconName }> = [
-  { id: 'select', name: 'Seleccionar', key: 'v', icon: 'pointer' },
-  { id: 'label', name: 'Nombre', key: 't', icon: 'typography' },
-  { id: 'route', name: 'Ruta', key: 'r', icon: 'route' },
-  { id: 'region', name: 'Región', key: 'g', icon: 'polygon' },
-  { id: 'wand', name: 'Varita', key: 'w', icon: 'wand' },
-  { id: 'measure', name: 'Medir', key: 'm', icon: 'ruler-measure' },
+  { id: 'select', name: t('Seleccionar'), key: 'v', icon: 'pointer' },
+  { id: 'label', name: t('Nombre'), key: 't', icon: 'typography' },
+  { id: 'route', name: t('Ruta'), key: 'r', icon: 'route' },
+  { id: 'region', name: t('Región'), key: 'g', icon: 'polygon' },
+  { id: 'wand', name: t('Varita'), key: 'w', icon: 'wand' },
+  { id: 'measure', name: t('Medir'), key: 'm', icon: 'ruler-measure' },
 ];
 
 const ITEM_ICONS: Record<Item['kind'], IconName> = { label: 'typography', route: 'route', region: 'polygon' };
 
 const HINTS: Record<Tool, string> = {
   select:
-    'Clic para seleccionar. Arrastra los puntos para editar y los puntos intermedios ◦ para añadir giros. Alt+clic borra un punto. Arrastra el fondo para mover la vista (en el plano, hacia los lados cambia el centro del mapa).',
-  label: 'Clic en el mapa para colocar un nombre (elige el tipo arriba). Luego escribe el texto en el panel de propiedades.',
-  route: 'Clic para añadir puntos. Doble clic, Intro o clic derecho para terminar. Esc cancela.',
-  region: 'Clic para añadir vértices. Clic en el primer punto, doble clic o Intro para cerrar. Esc cancela.',
-  wand: 'Clic dentro de una zona del mapa (continente, mar, país…) para crear una región que sigue sus bordes. Ajusta la tolerancia si se queda corta o se desborda.',
-  measure: 'Clic para medir distancias entre puntos (también el área encerrada). Esc borra la medición.',
+    t('Clic para seleccionar. Arrastra los puntos para editar y los puntos intermedios ◦ para añadir giros. Alt+clic borra un punto. Arrastra el fondo para mover la vista (en el plano, hacia los lados cambia el centro del mapa).'),
+  label: t('Clic en el mapa para colocar un nombre (elige el tipo arriba). Luego escribe el texto en el panel de propiedades.'),
+  route: t('Clic para añadir puntos. Doble clic, Intro o clic derecho para terminar. Esc cancela.'),
+  region: t('Clic para añadir vértices. Clic en el primer punto, doble clic o Intro para cerrar. Esc cancela.'),
+  wand: t('Clic dentro de una zona del mapa (continente, mar, país…) para crear una región que sigue sus bordes. Ajusta la tolerancia si se queda corta o se desborda.'),
+  measure: t('Clic para medir distancias entre puntos (también el área encerrada). Esc borra la medición.'),
 };
 
 export class App implements EditorHost {
@@ -137,7 +138,7 @@ export class App implements EditorHost {
     this.isReady = true;
     this.els.viewport.classList.remove('loading');
     this.flat.requestRender();
-    if (restored) this.toast('Se ha recuperado tu último mapa.');
+    if (restored) this.toast(t('Se ha recuperado tu último mapa.'));
     return restored;
   }
 
@@ -213,7 +214,7 @@ export class App implements EditorHost {
     }
     const ll = uvToLatLon({ u: ((uv.u % 1) + 1) % 1, v: uv.v });
     const lat = `${formatNumber(Math.abs(ll.lat), 2)}° ${ll.lat >= 0 ? 'N' : 'S'}`;
-    const lon = `${formatNumber(Math.abs(ll.lon), 2)}° ${ll.lon >= 0 ? 'E' : 'O'}`;
+    const lon = `${formatNumber(Math.abs(ll.lon), 2)}° ${ll.lon >= 0 ? 'E' : t('O')}`;
     el.textContent = `${lat}  ${lon}`;
   }
 
@@ -302,7 +303,7 @@ export class App implements EditorHost {
           if (ok) this.renderCompositeNow();
           else {
             // Reported once per session; the fallback font is used meanwhile.
-            this.toast(`No se pudo descargar la fuente «${fam}» de Google Fonts; se usa una parecida.`, true);
+            this.toast(t('No se pudo descargar la fuente «{0}» de Google Fonts; se usa una parecida.', fam), true);
           }
         });
       }
@@ -328,7 +329,7 @@ export class App implements EditorHost {
   async exportMapPng(): Promise<void> {
     const canvas = this.exportMapCanvas();
     const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'));
-    if (blob) download(blob, `${slugify(this.project.name)}-mapa.png`);
+    if (blob) download(blob, t('{0}-mapa.png', slugify(this.project.name)));
   }
 
   /** The planet as PNG, rendered off-screen so it works from either view. */
@@ -345,9 +346,9 @@ export class App implements EditorHost {
 
   exportGlobePng(): void {
     try {
-      download(this.globePngDataUrl(), `${slugify(this.project.name)}-globo.png`);
+      download(this.globePngDataUrl(), t('{0}-globo.png', slugify(this.project.name)));
     } catch (err) {
-      this.toast(`No se pudo crear la imagen del globo: ${(err as Error).message}`, true);
+      this.toast(t('No se pudo crear la imagen del globo: {0}', (err as Error).message), true);
     }
   }
 
@@ -359,7 +360,7 @@ export class App implements EditorHost {
   async openProjectText(text: string): Promise<void> {
     await this.applyProjectFile(parseProjectFile(text));
     this.scheduleSave(true);
-    this.toast('Proyecto cargado.');
+    this.toast(t('Proyecto cargado.'));
   }
 
   private async applyProjectFile(file: ProjectFile): Promise<void> {
@@ -409,7 +410,7 @@ export class App implements EditorHost {
     } catch (err) {
       if (!this.saveWarned) {
         this.saveWarned = true;
-        this.toast(`No se pudo guardar automáticamente en el navegador (${(err as Error).message}). Usa «Guardar» para no perder el trabajo.`, true);
+        this.toast(t('No se pudo guardar automáticamente en el navegador ({0}). Usa «Guardar» para no perder el trabajo.', (err as Error).message), true);
       }
     }
   }
@@ -444,7 +445,7 @@ export class App implements EditorHost {
 
   /** Starts over with an empty project and a generated planet. */
   async newProject(): Promise<void> {
-    if (!confirm('¿Empezar un mapa nuevo? Se borrará el trabajo actual de este navegador (guárdalo antes con «Guardar» si lo quieres conservar).')) return;
+    if (!confirm(t('¿Empezar un mapa nuevo? Se borrará el trabajo actual de este navegador (guárdalo antes con «Guardar» si lo quieres conservar).'))) return;
     // Reset synchronously (no await before this point), then overwrite the saved session.
     clearTimeout(this.saveTimer);
     this.project = createProject();
@@ -461,7 +462,7 @@ export class App implements EditorHost {
     this.imageDirty = true;
     this.saved = this.saveNow();
     await this.saved;
-    this.toast('Nuevo mapa.');
+    this.toast(t('Nuevo mapa.'));
   }
 
   generatePlanet(seed: number, reset = true): void {
@@ -498,13 +499,13 @@ export class App implements EditorHost {
         if (notify) {
           if (Math.abs(ratio - 2) > 0.05) {
             this.toast(
-              `Imagen cargada (${img.naturalWidth}×${img.naturalHeight}). Se ha adaptado a proporción 2:1 (equirectangular) para envolver el planeta.`,
+              t('Imagen cargada ({0}×{1}). Se ha adaptado a proporción 2:1 (equirectangular) para envolver el planeta.', img.naturalWidth, img.naturalHeight),
             );
-          } else this.toast(`Imagen cargada (${img.naturalWidth}×${img.naturalHeight}).`);
+          } else this.toast(t('Imagen cargada ({0}×{1}).', img.naturalWidth, img.naturalHeight));
         }
         resolve();
       };
-      img.onerror = () => reject(new Error('No se pudo leer la imagen.'));
+      img.onerror = () => reject(new Error(t('No se pudo leer la imagen.')));
       img.src = url;
     });
   }
@@ -512,20 +513,20 @@ export class App implements EditorHost {
   /** Error message if an image is too big to handle safely in the browser, else null. */
   imageTooLarge(w: number, h: number): string | null {
     if (w * h > MAX_IMAGE_PIXELS || Math.max(w, h) > MAX_IMAGE_SIDE) {
-      return `La imagen es demasiado grande (${w}×${h}). El máximo es ${MAX_IMAGE_SIDE} px de lado y ${Math.round(MAX_IMAGE_PIXELS / 1e6)} megapíxeles; redúcela antes de subirla.`;
+      return t('La imagen es demasiado grande ({0}×{1}). El máximo es {2} px de lado y {3} megapíxeles; redúcela antes de subirla.', w, h, MAX_IMAGE_SIDE, Math.round(MAX_IMAGE_PIXELS / 1e6));
     }
-    if (w < 2 || h < 2) return 'La imagen está vacía.';
+    if (w < 2 || h < 2) return t('La imagen está vacía.');
     return null;
   }
 
   async loadImageFile(file: File): Promise<void> {
     if (file.size > MAX_FILE_BYTES) {
-      this.toast(`El archivo pesa demasiado (${Math.round(file.size / 1e6)} MB, máximo ${MAX_FILE_BYTES / 1e6} MB).`, true);
+      this.toast(t('El archivo pesa demasiado ({0} MB, máximo {1} MB).', Math.round(file.size / 1e6), MAX_FILE_BYTES / 1e6), true);
       return;
     }
     if (!file.type.startsWith('image/')) {
       if (file.name.endsWith('.json')) return this.openProjectText(await file.text());
-      this.toast('El archivo no es una imagen.', true);
+      this.toast(t('El archivo no es una imagen.'), true);
       return;
     }
     const url = await new Promise<string>((resolve, reject) => {
@@ -535,8 +536,8 @@ export class App implements EditorHost {
       reader.readAsDataURL(file);
     });
     await this.loadImageUrl(url);
-    if (this.project.name === 'Mi mundo') {
-      this.project.name = file.name.replace(/\.[^.]+$/, '') || 'Mi mundo';
+    if (this.project.name === t('Mi mundo')) {
+      this.project.name = file.name.replace(/\.[^.]+$/, '') || t('Mi mundo');
       (this.els.projectName as HTMLInputElement).value = this.project.name;
     }
   }
@@ -561,7 +562,7 @@ export class App implements EditorHost {
       try {
         this.ensureGlobe();
       } catch (err) {
-        this.toast(`No se pudo iniciar WebGL: ${(err as Error).message}`, true);
+        this.toast(t('No se pudo iniciar WebGL: {0}', (err as Error).message), true);
         return;
       }
     }
@@ -594,9 +595,9 @@ export class App implements EditorHost {
   }
 
   toast(message: string, error = false): void {
-    const t = h('div', { class: `toast${error ? ' error' : ''}`, text: message, testid: 'toast', role: 'status' });
-    document.body.append(t);
-    setTimeout(() => t.remove(), 4500);
+    const el = h('div', { class: `toast${error ? ' error' : ''}`, text: message, testid: 'toast', role: 'status' });
+    document.body.append(el);
+    setTimeout(() => el.remove(), 4500);
   }
 
   // ---------------------------------------------------------------- layout
@@ -615,24 +616,24 @@ export class App implements EditorHost {
       if (f) await this.openProjectText(await f.text()).catch((e: Error) => this.toast(e.message, true));
     });
 
-    const projectName = h('input', { type: 'text', class: 'project-name', value: this.project.name, testid: 'project-name', title: 'Nombre del mundo' });
+    const projectName = h('input', { type: 'text', class: 'project-name', value: this.project.name, testid: 'project-name', title: t('Nombre del mundo') });
     projectName.addEventListener('change', () => {
-      this.project.name = projectName.value.trim() || 'Mi mundo';
+      this.project.name = projectName.value.trim() || t('Mi mundo');
       this.commit();
     });
     this.els.projectName = projectName;
 
-    const toolButtons = TOOLS.map((t) =>
+    const toolButtons = TOOLS.map((tool) =>
       h('button', {
-        testid: `tool-${t.id}`,
-        title: `${t.name} (${t.key.toUpperCase()})`,
-        onclick: () => this.editor.setTool(t.id),
-        'data-tool': t.id,
-      }, ...withIcon(t.icon, t.name)),
+        testid: `tool-${tool.id}`,
+        title: `${tool.name} (${tool.key.toUpperCase()})`,
+        onclick: () => this.editor.setTool(tool.id),
+        'data-tool': tool.id,
+      }, ...withIcon(tool.icon, tool.name)),
     );
     this.els.tools = h('div', { class: 'group' }, ...toolButtons);
 
-    const presetSelect = h('select', { testid: 'label-preset', title: 'Tipo de nombre' });
+    const presetSelect = h('select', { testid: 'label-preset', title: t('Tipo de nombre') });
     for (const [id, p] of Object.entries(LABEL_PRESETS)) presetSelect.append(h('option', { value: id, text: p.name }));
     presetSelect.value = this.editor.labelPreset;
     presetSelect.addEventListener('change', () => (this.editor.labelPreset = presetSelect.value as LabelPreset));
@@ -651,7 +652,7 @@ export class App implements EditorHost {
     const holes = h('input', { type: 'checkbox', checked: wo.fillHoles, testid: 'wand-holes' });
     const wandReset = h('button', {
       class: 'icon reset',
-      title: `Restablecer valores predeterminados (tolerancia ${DEFAULT_WAND.tolerance}, simplificar ${DEFAULT_WAND.detail})`,
+      title: t('Restablecer valores predeterminados (tolerancia {0}, simplificar {1})', DEFAULT_WAND.tolerance, DEFAULT_WAND.detail),
       testid: 'wand-reset',
       onclick: () => {
         Object.assign(wo, DEFAULT_WAND);
@@ -666,18 +667,18 @@ export class App implements EditorHost {
     this.els.wandOptions = h(
       'div',
       { class: 'group wand-options', testid: 'wand-options' },
-      h('label', { class: 'muted small', title: 'Cuánto puede variar el color dentro de la zona (0–255)' }, 'Tolerancia '),
-      num(wo.tolerance, 0, 255, 2, 'wand-tolerance', 'Tolerancia de color (0–255)', (v) => (wo.tolerance = v)),
-      h('label', { class: 'muted small', title: 'Simplificación del contorno en píxeles: más alto = menos vértices' }, 'Simplificar '),
-      num(wo.detail, 0.5, 20, 0.5, 'wand-detail', 'Simplificación (px)', (v) => (wo.detail = v)),
-      h('label', { class: 'muted small', title: 'Ignorar lagos, textos y huecos dentro de la zona' }, holes, ' Rellenar huecos'),
+      h('label', { class: 'muted small', title: t('Cuánto puede variar el color dentro de la zona (0–255)') }, t('Tolerancia ')),
+      num(wo.tolerance, 0, 255, 2, 'wand-tolerance', t('Tolerancia de color (0–255)'), (v) => (wo.tolerance = v)),
+      h('label', { class: 'muted small', title: t('Simplificación del contorno en píxeles: más alto = menos vértices') }, t('Simplificar ')),
+      num(wo.detail, 0.5, 20, 0.5, 'wand-detail', t('Simplificación (px)'), (v) => (wo.detail = v)),
+      h('label', { class: 'muted small', title: t('Ignorar lagos, textos y huecos dentro de la zona') }, holes, t(' Rellenar huecos')),
       wandReset,
     );
 
-    this.els.undo = h('button', { class: 'icon', title: 'Deshacer (Ctrl+Z)', testid: 'undo', onclick: () => this.undo() }, icon('arrow-back-up'));
-    this.els.redo = h('button', { class: 'icon', title: 'Rehacer (Ctrl+Y)', testid: 'redo', onclick: () => this.redo() }, icon('arrow-forward-up'));
-    this.els.btnFlat = h('button', { testid: 'view-flat', onclick: () => this.setView('flat') }, ...withIcon('map', 'Plano'));
-    this.els.btnGlobe = h('button', { testid: 'view-globe', onclick: () => this.setView('globe') }, ...withIcon('world', 'Globo'));
+    this.els.undo = h('button', { class: 'icon', title: t('Deshacer (Ctrl+Z)'), testid: 'undo', onclick: () => this.undo() }, icon('arrow-back-up'));
+    this.els.redo = h('button', { class: 'icon', title: t('Rehacer (Ctrl+Y)'), testid: 'redo', onclick: () => this.redo() }, icon('arrow-forward-up'));
+    this.els.btnFlat = h('button', { testid: 'view-flat', onclick: () => this.setView('flat') }, ...withIcon('map', t('Plano')));
+    this.els.btnGlobe = h('button', { testid: 'view-globe', onclick: () => this.setView('globe') }, ...withIcon('world', t('Globo')));
 
     const topbar = h(
       'header',
@@ -687,8 +688,8 @@ export class App implements EditorHost {
       h(
         'div',
         { class: 'group' },
-        h('button', { class: 'primary', testid: 'upload', onclick: () => this.confirmReplaceImage() && fileInput.click(), title: 'Subir un mapa equirectangular (proporción 2:1)' }, ...withIcon('upload', 'Subir mapa')),
-        h('button', { testid: 'random-planet', title: 'Generar un planeta aleatorio', onclick: () => this.randomPlanet() }, ...withIcon('dice-5', 'Aleatorio')),
+        h('button', { class: 'primary', testid: 'upload', onclick: () => this.confirmReplaceImage() && fileInput.click(), title: t('Subir un mapa equirectangular (proporción 2:1)') }, ...withIcon('upload', t('Subir mapa'))),
+        h('button', { testid: 'random-planet', title: t('Generar un planeta aleatorio'), onclick: () => this.randomPlanet() }, ...withIcon('dice-5', t('Aleatorio'))),
         fileInput,
         projectInput,
       ),
@@ -704,11 +705,12 @@ export class App implements EditorHost {
       h(
         'div',
         { class: 'group' },
-        h('button', { testid: 'export-map', title: 'Descargar el mapa plano con todas las capas visibles', onclick: () => this.exportMapPng() }, ...withIcon('map-down', 'Mapa PNG')),
-        h('button', { testid: 'export-globe', title: 'Descargar la vista actual del globo', onclick: () => this.exportGlobePng() }, ...withIcon('world-download', 'Globo PNG')),
-        h('button', { testid: 'new-project', title: 'Empezar un mapa nuevo', onclick: () => this.newProject() }, ...withIcon('file-plus', 'Nuevo')),
-        h('button', { testid: 'save-project', title: 'Guardar proyecto (.json)', onclick: () => this.saveProject() }, ...withIcon('device-floppy', 'Guardar')),
-        h('button', { testid: 'open-project', title: 'Abrir proyecto (.json)', onclick: () => this.confirmReplaceProject() && projectInput.click() }, ...withIcon('folder-open', 'Abrir')),
+        h('button', { testid: 'export-map', title: t('Descargar el mapa plano con todas las capas visibles'), onclick: () => this.exportMapPng() }, ...withIcon('map-down', t('Mapa PNG'))),
+        h('button', { testid: 'export-globe', title: t('Descargar la vista actual del globo'), onclick: () => this.exportGlobePng() }, ...withIcon('world-download', t('Globo PNG'))),
+        h('button', { testid: 'new-project', title: t('Empezar un mapa nuevo'), onclick: () => this.newProject() }, ...withIcon('file-plus', t('Nuevo'))),
+        h('button', { testid: 'save-project', title: t('Guardar proyecto (.json)'), onclick: () => this.saveProject() }, ...withIcon('device-floppy', t('Guardar'))),
+        h('button', { testid: 'open-project', title: t('Abrir proyecto (.json)'), onclick: () => this.confirmReplaceProject() && projectInput.click() }, ...withIcon('folder-open', t('Abrir'))),
+        this.buildLanguageMenu(),
       ),
     );
 
@@ -722,13 +724,13 @@ export class App implements EditorHost {
     const viewport = h(
       'section',
       { class: 'viewport loading', testid: 'viewport' },
-      h('div', { class: 'loading-overlay', testid: 'loading' }, 'Cargando…'),
+      h('div', { class: 'loading-overlay', testid: 'loading' }, t('Cargando…')),
       flatView,
       globeView,
       this.els.hint,
-      h('div', { class: 'view-buttons' }, this.buildCentreControl(), h('button', { title: 'Encajar / restablecer vista', testid: 'fit-view', onclick: () => this.fitView(), class: 'icon' }, icon('arrows-maximize'))),
+      h('div', { class: 'view-buttons' }, this.buildCentreControl(), h('button', { title: t('Encajar / restablecer vista'), testid: 'fit-view', onclick: () => this.fitView(), class: 'icon' }, icon('arrows-maximize'))),
       this.els.status,
-      h('div', { class: 'drop-overlay' }, 'Suelta aquí la imagen del mapa o un proyecto .json'),
+      h('div', { class: 'drop-overlay' }, t('Suelta aquí la imagen del mapa o un proyecto .json')),
     );
     this.els.viewport = viewport;
     viewport.addEventListener('dragover', (e) => {
@@ -753,8 +755,8 @@ export class App implements EditorHost {
     const left = h(
       'aside',
       { class: 'left' },
-      panel('Capas', true, this.els.layers, h('div', { class: 'add-layer' }, addType, h('button', { testid: 'add-layer', onclick: () => this.addLayer(addType.value as LayerType) }, '+ Capa')), h('p', { class: 'muted small', text: 'Las capas de arriba se dibujan encima. Los elementos nuevos van a la capa activa si es del tipo adecuado.' })),
-      panel('Ayuda', false, h('div', { class: 'small muted' }, ...helpLines())),
+      panel(t('Capas'), true, this.els.layers, h('div', { class: 'add-layer' }, addType, h('button', { testid: 'add-layer', onclick: () => this.addLayer(addType.value as LayerType) }, t('+ Capa'))), h('p', { class: 'muted small', text: t('Las capas de arriba se dibujan encima. Los elementos nuevos van a la capa activa si es del tipo adecuado.') })),
+      panel(t('Ayuda'), false, h('div', { class: 'small muted' }, ...helpLines())),
     );
 
     this.els.props = h('div', { testid: 'props' });
@@ -765,11 +767,11 @@ export class App implements EditorHost {
     const right = h(
       'aside',
       { class: 'right' },
-      panel('Propiedades', true, this.els.props),
-      panel('Medir distancias', true, this.els.measure),
-      panel('Escala y unidades', true, this.els.scale),
-      panel('Globo', false, this.els.globeSettings),
-      panel('Animación GIF', false, this.els.gif),
+      panel(t('Propiedades'), true, this.els.props),
+      panel(t('Medir distancias'), true, this.els.measure),
+      panel(t('Escala y unidades'), true, this.els.scale),
+      panel(t('Globo'), false, this.els.globeSettings),
+      panel(t('Animación GIF'), false, this.els.gif),
     );
 
     this.root.append(topbar, h('main', {}, left, viewport, right));
@@ -794,9 +796,29 @@ export class App implements EditorHost {
     q('wand-holes')!.checked = wo.fillHoles;
   }
 
+  /** Interface language menu. Changing it keeps the work (autosave) and reloads the page. */
+  private buildLanguageMenu(): HTMLElement {
+    const select = h('select', { testid: 'language', class: 'language', title: t('Idioma'), 'aria-label': t('Idioma') });
+    for (const l of LANGS) select.append(h('option', { value: l.id, text: l.name }));
+    select.value = getLang();
+    select.addEventListener('change', () => void this.changeLanguage(select.value as Lang));
+    return select;
+  }
+
+  async changeLanguage(lang: Lang): Promise<void> {
+    const from = getLang();
+    if (lang === from) return;
+    // Names still at their default ("Mi mundo", "Rutas"…) follow the language; yours stay.
+    this.project.name = translateDefault(this.project.name, from, lang);
+    for (const layer of this.project.layers) layer.name = translateDefault(layer.name, from, lang);
+    setLang(lang);
+    await this.saveNow();
+    location.reload();
+  }
+
   /** "Centro" box: longitude at the centre of the flat map (drag the map sideways too). */
   private buildCentreControl(): HTMLElement {
-    const input = h('input', { type: 'number', min: -180, max: 180, step: 5, value: '0', class: 'exact', testid: 'centre-lon', title: 'Longitud en el centro del mapa plano' });
+    const input = h('input', { type: 'number', min: -180, max: 180, step: 5, value: '0', class: 'exact', testid: 'centre-lon', title: t('Longitud en el centro del mapa plano') });
     const apply = () => {
       const v = Number(input.value);
       if (input.value === '' || !Number.isFinite(v)) return;
@@ -804,12 +826,12 @@ export class App implements EditorHost {
     };
     input.addEventListener('input', apply);
     input.addEventListener('change', apply);
-    const reset = h('button', { class: 'icon', title: 'Restablecer centro (0°)', testid: 'centre-reset', onclick: () => this.flat.setLonShift(0) }, icon('restore', 14));
+    const reset = h('button', { class: 'icon', title: t('Restablecer centro (0°)'), testid: 'centre-reset', onclick: () => this.flat.setLonShift(0) }, icon('restore', 14));
     this.els.centreInput = input;
     this.els.centreControl = h(
       'div',
-      { class: 'centre-control', title: 'Cambia el meridiano central para dibujar rutas que crucen el borde del mapa. También puedes arrastrar el mapa hacia los lados.' },
-      h('span', { class: 'small muted', text: 'Centro' }),
+      { class: 'centre-control', title: t('Cambia el meridiano central para dibujar rutas que crucen el borde del mapa. También puedes arrastrar el mapa hacia los lados.') },
+      h('span', { class: 'small muted', text: t('Centro') }),
       input,
       h('span', { class: 'small muted', text: '°' }),
       reset,
@@ -836,20 +858,20 @@ export class App implements EditorHost {
   /** Asks before replacing an uploaded map image (cannot be undone). */
   confirmReplaceImage(): boolean {
     if (!this.baseImageDataUrl) return true;
-    return confirm('Se sustituirá la imagen de tu mapa por otra. Esto no se puede deshacer (los nombres, rutas y regiones se mantienen). ¿Continuar?');
+    return confirm(t('Se sustituirá la imagen de tu mapa por otra. Esto no se puede deshacer (los nombres, rutas y regiones se mantienen). ¿Continuar?'));
   }
 
   /** Asks before opening a project over the current work. */
   confirmReplaceProject(): boolean {
     if (!this.baseImageDataUrl && !this.hasEdits()) return true;
-    return confirm('Abrir un proyecto reemplazará el mapa y todas las ediciones actuales. Guárdalos antes con «Guardar» si los quieres conservar. ¿Continuar?');
+    return confirm(t('Abrir un proyecto reemplazará el mapa y todas las ediciones actuales. Guárdalos antes con «Guardar» si los quieres conservar. ¿Continuar?'));
   }
 
   randomPlanet(): void {
     if (!this.confirmReplaceImage()) return;
     const seed = Math.floor(Math.random() * 1e6);
     this.generatePlanet(seed);
-    this.toast(`Planeta aleatorio generado (semilla ${seed}).`);
+    this.toast(t('Planeta aleatorio generado (semilla {0}).', seed));
   }
 
   private onKey(e: KeyboardEvent): void {
@@ -932,7 +954,7 @@ export class App implements EditorHost {
         layer.visible = visible.checked;
         this.commit();
       });
-      const name = h('input', { type: 'text', value: layer.name, testid: 'layer-name', title: 'Clic para cambiar el nombre de la capa', spellcheck: false });
+      const name = h('input', { type: 'text', value: layer.name, testid: 'layer-name', title: t('Clic para cambiar el nombre de la capa'), spellcheck: false });
       name.addEventListener('change', () => {
         layer.name = name.value.trim() || LAYER_TYPE_NAMES[layer.type];
         name.value = layer.name;
@@ -945,13 +967,13 @@ export class App implements EditorHost {
           name.blur();
         }
       });
-      const opacity = h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: String(layer.opacity), title: 'Opacidad', testid: 'layer-opacity' });
+      const opacity = h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: String(layer.opacity), title: t('Opacidad'), testid: 'layer-opacity' });
       opacity.addEventListener('input', () => {
         layer.opacity = Number(opacity.value);
         this.changed();
       });
       opacity.addEventListener('change', () => this.commit());
-      const opacityBox = h('input', { type: 'number', class: 'exact', min: 0, max: 100, step: 5, value: String(Math.round(layer.opacity * 100)), title: 'Opacidad (%)', testid: 'layer-opacity-value' });
+      const opacityBox = h('input', { type: 'number', class: 'exact', min: 0, max: 100, step: 5, value: String(Math.round(layer.opacity * 100)), title: t('Opacidad (%)'), testid: 'layer-opacity-value' });
       opacityBox.addEventListener('click', (e) => e.stopPropagation());
       opacity.addEventListener('input', () => (opacityBox.value = String(Math.round(Number(opacity.value) * 100))));
       const fromBox = (commit: boolean) => {
@@ -983,21 +1005,21 @@ export class App implements EditorHost {
         h('span', { class: 'muted small', text: '%' }),
         h('button', {
           class: `icon reset${layer.opacity === 1 ? ' is-default' : ''}`,
-          title: 'Restablecer opacidad (100 %)',
+          title: t('Restablecer opacidad (100 %)'),
           testid: 'layer-opacity-reset',
           onclick: stop(() => {
             layer.opacity = 1;
             this.commit();
           }),
         }, icon('restore', 14)),
-        h('button', { class: 'icon', title: 'Subir capa', testid: 'layer-up', onclick: stop(() => moveLayer(this.project, layer.id, 1) && this.commit()) }, icon('arrow-up', 14)),
-        h('button', { class: 'icon', title: 'Bajar capa', testid: 'layer-down', onclick: stop(() => moveLayer(this.project, layer.id, -1) && this.commit()) }, icon('arrow-down', 14)),
+        h('button', { class: 'icon', title: t('Subir capa'), testid: 'layer-up', onclick: stop(() => moveLayer(this.project, layer.id, 1) && this.commit()) }, icon('arrow-up', 14)),
+        h('button', { class: 'icon', title: t('Bajar capa'), testid: 'layer-down', onclick: stop(() => moveLayer(this.project, layer.id, -1) && this.commit()) }, icon('arrow-down', 14)),
         h('button', {
           class: 'icon danger',
-          title: 'Eliminar capa',
+          title: t('Eliminar capa'),
           testid: 'layer-delete',
           onclick: stop(() => {
-            if (layer.items.length && !confirm(`¿Eliminar la capa «${layer.name}» y sus ${layer.items.length} elementos?`)) return;
+            if (layer.items.length && !confirm(t('¿Eliminar la capa «{0}» y sus {1} elementos?', layer.name, layer.items.length))) return;
             removeLayer(this.project, layer.id);
             if (this.editor.selectedId && !findItem(this.project, this.editor.selectedId)) this.editor.select(null);
             if (this.activeLayerId === layer.id) this.activeLayerId = this.project.layers[this.project.layers.length - 1]?.id ?? null;
@@ -1016,7 +1038,7 @@ export class App implements EditorHost {
               this.editor.setTool('select');
               this.editor.select(item.id);
             },
-          }, icon(ITEM_ICONS[item.kind], 13), itemName(item) || '(sin nombre)'),
+          }, icon(ITEM_ICONS[item.kind], 13), itemName(item) || t('(sin nombre)')),
         );
       }
       box.append(
@@ -1038,7 +1060,7 @@ export class App implements EditorHost {
     box.replaceChildren();
     const found = this.editor.selectedId ? findItem(this.project, this.editor.selectedId) : null;
     if (!found) {
-      box.append(h('p', { class: 'muted', text: 'Selecciona un elemento del mapa o de la lista de capas para editarlo. Usa las herramientas de la barra superior para crear nombres, rutas y regiones.' }));
+      box.append(h('p', { class: 'muted', text: t('Selecciona un elemento del mapa o de la lista de capas para editarlo. Usa las herramientas de la barra superior para crear nombres, rutas y regiones.') }));
       return;
     }
     const { item, layer } = found;
@@ -1060,8 +1082,8 @@ export class App implements EditorHost {
       this.commit();
     });
     box.append(
-      h('div', { class: 'row' }, h('span', { class: 'muted', text: 'Capa' }), move),
-      h('div', { class: 'row' }, h('button', { class: 'danger', testid: 'delete-item', onclick: () => this.editor.deleteSelected() }, ...withIcon('trash', 'Eliminar')), h('button', { onclick: () => this.editor.select(null) }, 'Deseleccionar')),
+      h('div', { class: 'row' }, h('span', { class: 'muted', text: t('Capa') }), move),
+      h('div', { class: 'row' }, h('button', { class: 'danger', testid: 'delete-item', onclick: () => this.editor.deleteSelected() }, ...withIcon('trash', t('Eliminar'))), h('button', { onclick: () => this.editor.select(null) }, t('Deseleccionar'))),
     );
   }
 
@@ -1072,20 +1094,20 @@ export class App implements EditorHost {
   private fontControl(value: string, set: (value: unknown, commit: boolean) => void): CustomControl {
     const OTHER = '__other__';
     const select = h('select', { testid: 'label-font' });
-    const basic = h('optgroup', { label: 'Básicas (sin descarga)' });
+    const basic = h('optgroup', { label: t('Básicas (sin descarga)') });
     for (const f of BASIC_FONTS) basic.append(h('option', { value: f.value, text: f.name }));
     select.append(basic);
     for (const g of GOOGLE_FONT_GROUPS) {
-      const group = h('optgroup', { label: `Google · ${g.name}` });
+      const group = h('optgroup', { label: t('Google · {0}', g.name) });
       for (const fam of g.families) group.append(h('option', { value: googleFontValue(fam), text: fam }));
       select.append(group);
     }
-    const custom = h('optgroup', { label: 'Google · Otras' });
-    custom.append(h('option', { value: OTHER, text: 'Otra de Google Fonts…' }));
+    const custom = h('optgroup', { label: t('Google · Otras') });
+    custom.append(h('option', { value: OTHER, text: t('Otra de Google Fonts…') }));
     select.append(custom);
     const status = h('div', { class: 'muted small font-status', testid: 'font-status' });
-    const nameInput = h('input', { type: 'text', placeholder: 'Nombre exacto, p. ej. Lobster', testid: 'font-other-name', spellcheck: false, maxLength: 60 });
-    const useBtn = h('button', { type: 'button', testid: 'font-other-use' }, 'Usar');
+    const nameInput = h('input', { type: 'text', placeholder: t('Nombre exacto, p. ej. Lobster'), testid: 'font-other-name', spellcheck: false, maxLength: 60 });
+    const useBtn = h('button', { type: 'button', testid: 'font-other-use' }, t('Usar'));
     const other = h('div', { class: 'row font-other', hidden: true }, nameInput, useBtn);
     let current = value;
     /** Makes sure the menu has an entry for the current value (e.g. a typed Google font). */
@@ -1106,14 +1128,14 @@ export class App implements EditorHost {
         set(v, true);
         return;
       }
-      status.textContent = `Descargando «${fam}» de Google Fonts…`;
+      status.textContent = t('Descargando «{0}» de Google Fonts…', fam);
       const ok = await loadGoogleFont(fam);
       if (!ok) {
-        status.textContent = `No se pudo cargar «${fam}». Revisa el nombre (como aparece en fonts.google.com) o la conexión.`;
+        status.textContent = t('No se pudo cargar «{0}». Revisa el nombre (como aparece en fonts.google.com) o la conexión.', fam);
         select.value = current;
         return;
       }
-      status.textContent = `«${fam}» viene de Google Fonts; se guarda para usarla sin conexión.`;
+      status.textContent = t('«{0}» viene de Google Fonts; se guarda para usarla sin conexión.', fam);
       show(v);
       set(v, true);
       this.renderCompositeNow();
@@ -1130,7 +1152,7 @@ export class App implements EditorHost {
     const useTyped = () => {
       const fam = cleanFamily(nameInput.value);
       if (!fam) {
-        status.textContent = 'Escribe solo letras, números y espacios, como en fonts.google.com.';
+        status.textContent = t('Escribe solo letras, números y espacios, como en fonts.google.com.');
         return;
       }
       void choose(googleFontValue(fam));
@@ -1142,7 +1164,7 @@ export class App implements EditorHost {
     });
     show(value);
     const fam = googleFamily(value);
-    if (fam) status.textContent = `«${fam}» viene de Google Fonts.`;
+    if (fam) status.textContent = t('«{0}» viene de Google Fonts.', fam);
     return { element: h('div', { class: 'font-control' }, select, other, status), update: (v) => {
       show(String(v));
       status.textContent = '';
@@ -1154,7 +1176,7 @@ export class App implements EditorHost {
    * <select>); elsewhere it is a normal menu with the names.
    */
   private markerControl(value: Marker, set: (value: unknown, commit: boolean) => void): CustomControl {
-    const select = h('select', { testid: 'label-marker', class: 'marker-select', title: 'Símbolo junto al nombre' });
+    const select = h('select', { testid: 'label-marker', class: 'marker-select', title: t('Símbolo junto al nombre') });
     // Shows the chosen option's icon and name in the closed menu.
     const button = document.createElement('button');
     button.append(document.createElement('selectedcontent'));
@@ -1180,17 +1202,17 @@ export class App implements EditorHost {
 
   private labelForm(item: LabelItem, live: () => void): HTMLElement {
     const fields: FieldDef<LabelItem>[] = [
-      { key: 'text', label: 'Texto', type: 'text', testid: 'label-text' },
-      { key: 'font', label: 'Fuente', type: 'custom', custom: (value, set) => this.fontControl(String(value), set) },
-      { key: 'size', label: 'Tamaño', type: 'range', min: 6, max: 140, step: 1, testid: 'label-size' },
-      { key: 'color', label: 'Color', type: 'color', testid: 'label-color' },
-      { key: 'halo', label: 'Contorno', type: 'color' },
-      { key: 'spacing', label: 'Espaciado', type: 'range', min: 0, max: 40, step: 1 },
-      { key: 'rotation', label: 'Rotación', type: 'range', min: -90, max: 90, step: 1, unit: '°' },
-      { key: 'marker', label: 'Símbolo', type: 'custom', custom: (value, set) => this.markerControl(value as Marker, set) },
-      { key: 'bold', label: 'Negrita', type: 'checkbox' },
-      { key: 'italic', label: 'Cursiva', type: 'checkbox' },
-      { key: 'uppercase', label: 'Mayúsculas', type: 'checkbox' },
+      { key: 'text', label: t('Texto'), type: 'text', testid: 'label-text' },
+      { key: 'font', label: t('Fuente'), type: 'custom', custom: (value, set) => this.fontControl(String(value), set) },
+      { key: 'size', label: t('Tamaño'), type: 'range', min: 6, max: 140, step: 1, testid: 'label-size' },
+      { key: 'color', label: t('Color'), type: 'color', testid: 'label-color' },
+      { key: 'halo', label: t('Contorno'), type: 'color' },
+      { key: 'spacing', label: t('Espaciado'), type: 'range', min: 0, max: 40, step: 1 },
+      { key: 'rotation', label: t('Rotación'), type: 'range', min: -90, max: 90, step: 1, unit: '°' },
+      { key: 'marker', label: t('Símbolo'), type: 'custom', custom: (value, set) => this.markerControl(value as Marker, set) },
+      { key: 'bold', label: t('Negrita'), type: 'checkbox' },
+      { key: 'italic', label: t('Cursiva'), type: 'checkbox' },
+      { key: 'uppercase', label: t('Mayúsculas'), type: 'checkbox' },
     ];
     const wrap = h('div');
     const presets = h('div', { class: 'presets' });
@@ -1207,23 +1229,23 @@ export class App implements EditorHost {
       );
     }
     const { text: _text, ...defaults } = newLabel(0, 0, '', item.preset);
-    wrap.append(buildForm(item, fields, live, this.itemFormCommit, { defaults, id: 'label' }), h('div', { class: 'row muted small', text: 'Estilos rápidos:' }), presets);
+    wrap.append(buildForm(item, fields, live, this.itemFormCommit, { defaults, id: 'label' }), h('div', { class: 'row muted small', text: t('Estilos rápidos:') }), presets);
     return wrap;
   }
 
   private routeForm(item: RouteItem, live: () => void): HTMLElement {
     const fields: FieldDef<RouteItem>[] = [
-      { key: 'name', label: 'Nombre', type: 'text', testid: 'route-name' },
-      { key: 'color', label: 'Color', type: 'color' },
-      { key: 'width', label: 'Grosor', type: 'range', min: 1, max: 14, step: 0.5 },
-      { key: 'dash', label: 'Trazo', type: 'select', options: [['solid', 'Continuo'], ['dashed', 'Discontinuo'], ['dotted', 'Punteado']] },
-      { key: 'smooth', label: 'Curvas suaves', type: 'checkbox', testid: 'route-smooth' },
-      { key: 'arrow', label: 'Flecha al final', type: 'checkbox' },
-      { key: 'showName', label: 'Mostrar nombre', type: 'checkbox' },
-      { key: 'showDistance', label: 'Mostrar distancia', type: 'checkbox', testid: 'route-show-distance' },
-      { key: 'showDuration', label: 'Mostrar duración', type: 'checkbox', testid: 'route-show-duration' },
-      { key: 'mode', label: 'Medio', type: 'select', options: TRAVEL_MODES.map((m) => [m.id, `${m.name} (${m.kmPerDay} km/día)`]), testid: 'route-mode' },
-      { key: 'kmPerDay', label: 'Velocidad (km/día)', type: 'number', min: 0.1, step: 1, testid: 'route-speed' },
+      { key: 'name', label: t('Nombre'), type: 'text', testid: 'route-name' },
+      { key: 'color', label: t('Color'), type: 'color' },
+      { key: 'width', label: t('Grosor'), type: 'range', min: 1, max: 14, step: 0.5 },
+      { key: 'dash', label: t('Trazo'), type: 'select', options: [['solid', t('Continuo')], ['dashed', t('Discontinuo')], ['dotted', t('Punteado')]] },
+      { key: 'smooth', label: t('Curvas suaves'), type: 'checkbox', testid: 'route-smooth' },
+      { key: 'arrow', label: t('Flecha al final'), type: 'checkbox' },
+      { key: 'showName', label: t('Mostrar nombre'), type: 'checkbox' },
+      { key: 'showDistance', label: t('Mostrar distancia'), type: 'checkbox', testid: 'route-show-distance' },
+      { key: 'showDuration', label: t('Mostrar duración'), type: 'checkbox', testid: 'route-show-duration' },
+      { key: 'mode', label: t('Medio'), type: 'select', options: TRAVEL_MODES.map((m) => [m.id, m.name]), testid: 'route-mode' },
+      { key: 'kmPerDay', label: t('Velocidad (km/día)'), type: 'number', min: 0.1, step: 1, testid: 'route-speed' },
     ];
     return buildForm(
       item,
@@ -1246,17 +1268,17 @@ export class App implements EditorHost {
 
   private regionForm(item: RegionItem, live: () => void, continent: boolean): HTMLElement {
     const fields: FieldDef<RegionItem>[] = [
-      { key: 'name', label: 'Nombre', type: 'text', testid: 'region-name' },
-      { key: 'showName', label: 'Mostrar nombre', type: 'checkbox' },
-      { key: 'showArea', label: 'Mostrar superficie', type: 'checkbox', testid: 'region-show-area' },
-      { key: 'fill', label: 'Relleno', type: 'color' },
-      { key: 'fillOpacity', label: 'Opacidad relleno', type: 'range', min: 0, max: 1, step: 0.05, testid: 'region-fill-opacity', title: 'Opacidad del relleno: 0 = transparente, 1 = opaco' },
-      { key: 'stroke', label: 'Borde', type: 'color' },
-      { key: 'strokeWidth', label: 'Grosor borde', type: 'range', min: 0, max: 14, step: 0.5 },
-      { key: 'dash', label: 'Trazo', type: 'select', options: [['solid', 'Continuo'], ['dashed', 'Discontinuo'], ['dotted', 'Punteado']] },
-      { key: 'smooth', label: 'Bordes suaves', type: 'checkbox' },
-      { key: 'labelSize', label: 'Tamaño texto', type: 'range', min: 8, max: 120, step: 1 },
-      { key: 'labelColor', label: 'Color texto', type: 'color' },
+      { key: 'name', label: t('Nombre'), type: 'text', testid: 'region-name' },
+      { key: 'showName', label: t('Mostrar nombre'), type: 'checkbox' },
+      { key: 'showArea', label: t('Mostrar superficie'), type: 'checkbox', testid: 'region-show-area' },
+      { key: 'fill', label: t('Relleno'), type: 'color' },
+      { key: 'fillOpacity', label: t('Opacidad relleno'), type: 'range', min: 0, max: 1, step: 0.05, testid: 'region-fill-opacity', title: t('Opacidad del relleno: 0 = transparente, 1 = opaco') },
+      { key: 'stroke', label: t('Borde'), type: 'color' },
+      { key: 'strokeWidth', label: t('Grosor borde'), type: 'range', min: 0, max: 14, step: 0.5 },
+      { key: 'dash', label: t('Trazo'), type: 'select', options: [['solid', t('Continuo')], ['dashed', t('Discontinuo')], ['dotted', t('Punteado')]] },
+      { key: 'smooth', label: t('Bordes suaves'), type: 'checkbox' },
+      { key: 'labelSize', label: t('Tamaño texto'), type: 'range', min: 8, max: 120, step: 1 },
+      { key: 'labelColor', label: t('Color texto'), type: 'color' },
     ];
     return buildForm(item, fields, live, this.itemFormCommit, { defaults: () => newRegion([], '', continent), id: 'region' });
   }
@@ -1271,16 +1293,16 @@ export class App implements EditorHost {
     const lines: string[] = [];
     if (item.kind === 'label') {
       const ll = uvToLatLon(item);
-      lines.push(`Posición: ${formatNumber(ll.lat, 2)}°, ${formatNumber(ll.lon, 2)}°`);
+      lines.push(t('Posición: {0}°, {1}°', formatNumber(ll.lat, 2), formatNumber(ll.lon, 2)));
     } else if (item.kind === 'route') {
       const km = pathLength(item.points, item.smooth, R);
-      lines.push(`Distancia: ${formatDistance(km, unit)}`);
-      lines.push(`Duración: ${formatDuration(travelDays(km, item.kmPerDay))}`);
-      lines.push(`Puntos: ${item.points.length}`);
+      lines.push(t('Distancia: {0}', formatDistance(km, unit)));
+      lines.push(t('Duración: {0}', formatDuration(travelDays(km, item.kmPerDay))));
+      lines.push(t('Puntos: {0}', item.points.length));
     } else {
-      lines.push(`Superficie: ${formatArea(polygonArea(item.points, R, item.smooth), unit)}`);
-      lines.push(`Perímetro: ${formatDistance(pathLength(item.points, item.smooth, R, true), unit)}`);
-      lines.push(`Vértices: ${item.points.length}`);
+      lines.push(t('Superficie: {0}', formatArea(polygonArea(item.points, R, item.smooth), unit)));
+      lines.push(t('Perímetro: {0}', formatDistance(pathLength(item.points, item.smooth, R, true), unit)));
+      lines.push(t('Vértices: {0}', item.points.length));
     }
     box.replaceChildren(...lines.map((l) => h('div', { text: l })));
   }
@@ -1291,8 +1313,8 @@ export class App implements EditorHost {
     const info = this.editor.measureInfo();
     if (!info) {
       box.append(
-        h('p', { class: 'muted', text: 'Activa la herramienta «Medir» (M) y haz clic en dos o más puntos del mapa o del globo.' }),
-        h('button', { testid: 'measure-start', onclick: () => this.editor.setTool('measure') }, ...withIcon('ruler-measure', 'Medir')),
+        h('p', { class: 'muted', text: t('Activa la herramienta «Medir» (M) y haz clic en dos o más puntos del mapa o del globo.') }),
+        h('button', { testid: 'measure-start', onclick: () => this.editor.setTool('measure') }, ...withIcon('ruler-measure', t('Medir'))),
       );
       return;
     }
@@ -1300,7 +1322,7 @@ export class App implements EditorHost {
     const target = h('input', { type: 'number', min: 0, step: 'any', value: formatNumber(info.pathKm / unit.km, 2).replace(/\./g, '').replace(',', '.'), testid: 'calibrate-value' });
     box.append(
       h('div', { class: 'info', testid: 'measure-result', text: info.text }),
-      h('div', { class: 'small muted', text: `Calibrar la escala: este recorrido mide en realidad…` }),
+      h('div', { class: 'small muted', text: t('Calibrar la escala: este recorrido mide en realidad…') }),
       h(
         'div',
         { class: 'row' },
@@ -1316,9 +1338,9 @@ export class App implements EditorHost {
             this.refreshScale();
             this.refreshMeasure();
             this.refreshProps();
-            this.toast(`Escala calibrada: radio del planeta ${formatDistance(this.project.settings.radiusKm, unit)}.`);
+            this.toast(t('Escala calibrada: radio del planeta {0}.', formatDistance(this.project.settings.radiusKm, unit)));
           },
-        }, 'Aplicar'),
+        }, t('Aplicar')),
       ),
       h(
         'div',
@@ -1326,7 +1348,7 @@ export class App implements EditorHost {
         h('button', {
           testid: 'measure-to-route',
           onclick: () => {
-            const route = newRoute(this.editor.measure, 'Ruta medida');
+            const route = newRoute(this.editor.measure, t('Ruta medida'));
             route.smooth = false;
             this.editor.measure = [];
             const layer = this.project.layers.find((l) => l.id === this.activeLayerId && l.type === 'routes') ?? null;
@@ -1337,7 +1359,7 @@ export class App implements EditorHost {
             this.commit();
             this.refreshMeasure();
           },
-        }, 'Convertir en ruta'),
+        }, t('Convertir en ruta')),
         h('button', {
           testid: 'measure-clear',
           onclick: () => {
@@ -1345,7 +1367,7 @@ export class App implements EditorHost {
             this.refreshMeasure();
             this.redrawOverlay();
           },
-        }, 'Borrar'),
+        }, t('Borrar')),
       ),
     );
   }
@@ -1355,28 +1377,28 @@ export class App implements EditorHost {
     box.replaceChildren();
     const s = this.project.settings;
     const unitFields: FieldDef<typeof s>[] = [
-      { key: 'radiusKm', label: 'Radio (km)', type: 'number', min: 1, step: 'any', testid: 'radius' },
-      { key: 'unit', label: 'Unidad', type: 'select', options: [['km', 'Kilómetros'], ['mi', 'Millas'], ['leguas', 'Leguas'], ['custom', 'Personalizada']], testid: 'unit' },
+      { key: 'radiusKm', label: t('Radio (km)'), type: 'number', min: 1, step: 'any', testid: 'radius' },
+      { key: 'unit', label: t('Unidad'), type: 'select', options: [['km', t('Kilómetros')], ['mi', t('Millas')], ['leguas', t('Leguas')], ['custom', t('Personalizada')]], testid: 'unit' },
     ];
     if (s.unit === 'custom') {
-      unitFields.push({ key: 'customUnitName', label: 'Nombre unidad', type: 'text', testid: 'custom-unit-name' });
-      unitFields.push({ key: 'customUnitKm', label: 'km por unidad', type: 'number', min: 0.0001, step: 'any', testid: 'custom-unit-km' });
+      unitFields.push({ key: 'customUnitName', label: t('Nombre unidad'), type: 'text', testid: 'custom-unit-name' });
+      unitFields.push({ key: 'customUnitKm', label: t('km por unidad'), type: 'number', min: 0.0001, step: 'any', testid: 'custom-unit-km' });
     }
-    unitFields.push({ key: 'showScale', label: 'Mostrar barra de escala', type: 'checkbox', testid: 'show-scale' });
+    unitFields.push({ key: 'showScale', label: t('Mostrar barra de escala'), type: 'checkbox', testid: 'show-scale' });
     if (s.showScale) {
       unitFields.push(
-        { key: 'scaleBackground', label: 'Recuadro de fondo', type: 'checkbox', testid: 'scale-background' },
-        { key: 'scaleNote', label: 'Texto «Escala en el ecuador»', type: 'checkbox', testid: 'scale-note' },
+        { key: 'scaleBackground', label: t('Recuadro de fondo'), type: 'checkbox', testid: 'scale-background' },
+        { key: 'scaleNote', label: t('Texto «Escala en el ecuador»'), type: 'checkbox', testid: 'scale-note' },
         {
           key: 'scalePosition',
-          label: 'Posición',
+          label: t('Posición'),
           type: 'select',
-          options: [['bottom-left', 'Abajo izquierda'], ['bottom-right', 'Abajo derecha'], ['top-left', 'Arriba izquierda'], ['top-right', 'Arriba derecha']],
+          options: [['bottom-left', t('Abajo izquierda')], ['bottom-right', t('Abajo derecha')], ['top-left', t('Arriba izquierda')], ['top-right', t('Arriba derecha')]],
           testid: 'scale-position',
         },
-        { key: 'scaleSize', label: 'Tamaño', type: 'range', min: 0.3, max: 4, step: 0.1, testid: 'scale-size', title: 'Tamaño de la barra de escala (1 = normal)' },
-        { key: 'scaleSegments', label: 'Divisiones', type: 'range', min: 1, max: 10, step: 1, testid: 'scale-segments' },
-        { key: 'scaleColor', label: 'Color', type: 'color', testid: 'scale-color' },
+        { key: 'scaleSize', label: t('Tamaño'), type: 'range', min: 0.3, max: 4, step: 0.1, testid: 'scale-size', title: t('Tamaño de la barra de escala (1 = normal)') },
+        { key: 'scaleSegments', label: t('Divisiones'), type: 'range', min: 1, max: 10, step: 1, testid: 'scale-segments' },
+        { key: 'scaleColor', label: t('Color'), type: 'color', testid: 'scale-color' },
       );
     }
     const info = h('div', { class: 'info', testid: 'scale-info' });
@@ -1384,9 +1406,9 @@ export class App implements EditorHost {
       const unit = resolveUnit(s);
       const R = s.radiusKm;
       info.replaceChildren(
-        h('div', { text: `Circunferencia: ${formatDistance(2 * Math.PI * R, unit)}` }),
-        h('div', { text: `Superficie total: ${formatArea(4 * Math.PI * R * R, unit)}` }),
-        h('div', { text: `1 px del mapa (ecuador) ≈ ${formatDistance((2 * Math.PI * R) / this.baseImageSize.w, unit)}` }),
+        h('div', { text: t('Circunferencia: {0}', formatDistance(2 * Math.PI * R, unit)) }),
+        h('div', { text: t('Superficie total: {0}', formatArea(4 * Math.PI * R * R, unit)) }),
+        h('div', { text: t('1 px del mapa (ecuador) ≈ {0}', formatDistance((2 * Math.PI * R) / this.baseImageSize.w, unit)) }),
       );
     };
     updateInfo();
@@ -1394,11 +1416,11 @@ export class App implements EditorHost {
       'div',
       { class: 'presets' },
       ...[
-        ['Tierra', 6371],
-        ['Marte', 3390],
-        ['Luna', 1737],
-        ['Pequeño', 2000],
-        ['Gigante', 15000],
+        [t('Tierra'), 6371],
+        [t('Marte'), 3390],
+        [t('Luna'), 1737],
+        [t('Pequeño'), 2000],
+        [t('Gigante'), 15000],
       ].map(([name, r]) =>
         h('button', {
           class: 'small',
@@ -1430,10 +1452,10 @@ export class App implements EditorHost {
         },
         { defaults: defaultSettings, id: 'scale' },
       ),
-      h('div', { class: 'row muted small', text: 'Tamaños de referencia:' }),
+      h('div', { class: 'row muted small', text: t('Tamaños de referencia:') }),
       presets,
       info,
-      h('p', { class: 'muted small', text: 'Las distancias se miden sobre la esfera siguiendo el trazado dibujado. También puedes calibrar la escala midiendo una distancia conocida.' }),
+      h('p', { class: 'muted small', text: t('Las distancias se miden sobre la esfera siguiendo el trazado dibujado. También puedes calibrar la escala midiendo una distancia conocida.') }),
     );
   }
 
@@ -1442,17 +1464,17 @@ export class App implements EditorHost {
     box.replaceChildren();
     const settings: GlobeSettings = this.globe?.settings ?? { ...(this.pendingGlobe ??= defaultGlobe()) };
     const fields: FieldDef<GlobeSettings>[] = [
-      { key: 'autoRotate', label: 'Girar automáticamente', type: 'checkbox', testid: 'globe-autorotate' },
-      { key: 'spinSpeed', label: 'Velocidad giro', type: 'range', min: -90, max: 90, step: 1, unit: '°/s' },
-      { key: 'tilt', label: 'Inclinación eje', type: 'range', min: -90, max: 90, step: 0.5, unit: '°', testid: 'globe-tilt' },
-      { key: 'lighting', label: 'Iluminación', type: 'checkbox' },
-      { key: 'atmosphere', label: 'Atmósfera', type: 'checkbox' },
-      { key: 'atmosphereColor', label: 'Color atmósfera', type: 'color' },
-      { key: 'stars', label: 'Estrellas', type: 'checkbox' },
-      { key: 'background', label: 'Fondo', type: 'color' },
-      { key: 'showNorth', label: 'Mostrar norte (brújula y polos)', type: 'checkbox', testid: 'globe-north' },
-      { key: 'showAxis', label: 'Mostrar eje de rotación', type: 'checkbox', testid: 'globe-axis' },
-      { key: 'axisColor', label: 'Color eje (norte)', type: 'color' },
+      { key: 'autoRotate', label: t('Girar automáticamente'), type: 'checkbox', testid: 'globe-autorotate' },
+      { key: 'spinSpeed', label: t('Velocidad giro'), type: 'range', min: -90, max: 90, step: 1, unit: '°/s' },
+      { key: 'tilt', label: t('Inclinación eje'), type: 'range', min: -90, max: 90, step: 0.5, unit: '°', testid: 'globe-tilt' },
+      { key: 'lighting', label: t('Iluminación'), type: 'checkbox' },
+      { key: 'atmosphere', label: t('Atmósfera'), type: 'checkbox' },
+      { key: 'atmosphereColor', label: t('Color atmósfera'), type: 'color' },
+      { key: 'stars', label: t('Estrellas'), type: 'checkbox' },
+      { key: 'background', label: t('Fondo'), type: 'color' },
+      { key: 'showNorth', label: t('Mostrar norte (brújula y polos)'), type: 'checkbox', testid: 'globe-north' },
+      { key: 'showAxis', label: t('Mostrar eje de rotación'), type: 'checkbox', testid: 'globe-axis' },
+      { key: 'axisColor', label: t('Color eje (norte)'), type: 'color' },
     ];
     box.append(
       buildForm(
@@ -1466,7 +1488,7 @@ export class App implements EditorHost {
         () => undefined,
         { defaults: defaultGlobe, id: 'globe' },
       ),
-      h('div', { class: 'row' }, h('button', { onclick: () => (this.setView('globe'), this.globe?.resetView()) }, 'Restablecer vista'), h('button', { onclick: () => this.exportGlobePng() }, ...withIcon('world-download', 'Imagen del globo'))),
+      h('div', { class: 'row' }, h('button', { onclick: () => (this.setView('globe'), this.globe?.resetView()) }, t('Restablecer vista')), h('button', { onclick: () => this.exportGlobePng() }, ...withIcon('world-download', t('Imagen del globo')))),
     );
   }
 
@@ -1479,15 +1501,15 @@ export class App implements EditorHost {
     const plan = h('div', { class: 'small muted' });
     const updatePlan = () => {
       const p = gifPlan(o.speed, o.fps);
-      plan.textContent = `${p.frames} fotogramas · ${formatNumber((p.frames * p.delayMs) / 1000, 1)} s por vuelta`;
+      plan.textContent = t('{0} fotogramas · {1} s por vuelta', p.frames, formatNumber((p.frames * p.delayMs) / 1000, 1));
     };
     updatePlan();
     const fields: FieldDef<GifOptions>[] = [
-      { key: 'size', label: 'Tamaño (px)', type: 'select', options: [['256', '256'], ['400', '400'], ['512', '512'], ['720', '720']], testid: 'gif-size' },
-      { key: 'speed', label: 'Velocidad giro', type: 'range', min: -180, max: 180, step: 5, unit: '°/s', testid: 'gif-speed' },
-      { key: 'fps', label: 'Fotogramas/s', type: 'range', min: 5, max: 30, step: 1, testid: 'gif-fps' },
-      { key: 'tilt', label: 'Inclinación eje', type: 'range', min: -90, max: 90, step: 0.5, unit: '°', testid: 'gif-tilt' },
-      { key: 'elevation', label: 'Ángulo cámara', type: 'range', min: -80, max: 80, step: 1, unit: '°', testid: 'gif-elevation' },
+      { key: 'size', label: t('Tamaño (px)'), type: 'select', options: [['256', '256'], ['400', '400'], ['512', '512'], ['720', '720']], testid: 'gif-size' },
+      { key: 'speed', label: t('Velocidad giro'), type: 'range', min: -180, max: 180, step: 5, unit: '°/s', testid: 'gif-speed' },
+      { key: 'fps', label: t('Fotogramas/s'), type: 'range', min: 5, max: 30, step: 1, testid: 'gif-fps' },
+      { key: 'tilt', label: t('Inclinación eje'), type: 'range', min: -90, max: 90, step: 0.5, unit: '°', testid: 'gif-tilt' },
+      { key: 'elevation', label: t('Ángulo cámara'), type: 'range', min: -80, max: 80, step: 1, unit: '°', testid: 'gif-elevation' },
     ];
     const progress = h('progress', { max: 1, value: 0, hidden: true, testid: 'gif-progress' });
     const result = h('div', { testid: 'gif-result' });
@@ -1499,14 +1521,14 @@ export class App implements EditorHost {
       this.lastGif = null;
       result.replaceChildren();
     };
-    const go = h('button', { class: 'primary', testid: 'gif-create' }, ...withIcon('movie', 'Crear GIF'));
+    const go = h('button', { class: 'primary', testid: 'gif-create' }, ...withIcon('movie', t('Crear GIF')));
     go.addEventListener('click', async () => {
       if (abort) {
         abort.abort();
         return;
       }
       abort = new AbortController();
-      go.replaceChildren(...withIcon('x', 'Cancelar'));
+      go.replaceChildren(...withIcon('x', t('Cancelar')));
       progress.hidden = false;
       clearResult();
       try {
@@ -1519,27 +1541,27 @@ export class App implements EditorHost {
         const url = URL.createObjectURL(blob);
         gifUrl = url;
         result.append(
-          h('img', { class: 'gif-preview', src: url, alt: 'Vista previa del GIF', testid: 'gif-preview' }),
+          h('img', { class: 'gif-preview', src: url, alt: t('Vista previa del GIF'), testid: 'gif-preview' }),
           h(
             'div',
             { class: 'row' },
-            h('button', { testid: 'gif-download', onclick: () => download(blob, `${slugify(this.project.name)}-planeta.gif`) }, ...withIcon('download', `Descargar GIF (${formatNumber(blob.size / 1024 / 1024, 1)} MB)`)),
+            h('button', { testid: 'gif-download', onclick: () => download(blob, t('{0}-planeta.gif', slugify(this.project.name))) }, ...withIcon('download', t('Descargar GIF ({0} MB)', formatNumber(blob.size / 1024 / 1024, 1)))),
             h('button', {
               class: 'danger',
               testid: 'gif-delete',
-              title: 'Eliminar el GIF generado',
+              title: t('Eliminar el GIF generado'),
               onclick: () => {
-                if (!confirm('¿Eliminar el GIF generado? Si no lo has descargado, tendrás que generarlo de nuevo.')) return;
+                if (!confirm(t('¿Eliminar el GIF generado? Si no lo has descargado, tendrás que generarlo de nuevo.'))) return;
                 clearResult();
               },
-            }, ...withIcon('trash', 'Eliminar')),
+            }, ...withIcon('trash', t('Eliminar'))),
           ),
         );
       } catch (err) {
-        if ((err as Error).name !== 'AbortError') this.toast(`Error al crear el GIF: ${(err as Error).message}`, true);
+        if ((err as Error).name !== 'AbortError') this.toast(t('Error al crear el GIF: {0}', (err as Error).message), true);
       } finally {
         abort = null;
-        go.replaceChildren(...withIcon('movie', 'Crear GIF'));
+        go.replaceChildren(...withIcon('movie', t('Crear GIF')));
         progress.hidden = true;
       }
     });
@@ -1564,21 +1586,21 @@ function panel(title: string, open: boolean, ...children: Array<Node | null>): H
 
 function helpLines(): Node[] {
   const lines: Array<[string, string]> = [
-    ['V', 'Seleccionar y editar'],
-    ['T', 'Añadir nombre'],
-    ['R', 'Dibujar ruta'],
-    ['G', 'Dibujar región'],
-    ['W', 'Varita: región que sigue los bordes del mapa'],
-    ['M', 'Medir distancias'],
-    ['Intro', 'Terminar ruta/región'],
-    ['Esc', 'Cancelar / deseleccionar'],
-    ['Supr', 'Borrar elemento'],
-    ['Alt+clic', 'Borrar un punto'],
-    ['Ctrl+Z / Ctrl+Y', 'Deshacer / rehacer'],
-    ['Rueda', 'Zoom'],
+    ['V', t('Seleccionar y editar')],
+    ['T', t('Añadir nombre')],
+    ['R', t('Dibujar ruta')],
+    ['G', t('Dibujar región')],
+    ['W', t('Varita: región que sigue los bordes del mapa')],
+    ['M', t('Medir distancias')],
+    [t('Intro'), t('Terminar ruta/región')],
+    ['Esc', t('Cancelar / deseleccionar')],
+    [t('Supr'), t('Borrar elemento')],
+    [t('Alt+clic'), t('Borrar un punto')],
+    ['Ctrl+Z / Ctrl+Y', t('Deshacer / rehacer')],
+    [t('Rueda'), 'Zoom'],
   ];
   return [
-    h('p', { text: 'Sube un mapa en proyección equirectangular (proporción 2:1) para que envuelva el planeta sin deformarse.' }),
+    h('p', { text: t('Sube un mapa en proyección equirectangular (proporción 2:1) para que envuelva el planeta sin deformarse.') }),
     ...lines.map(([k, t]) => h('div', {}, h('kbd', { text: k }), ` ${t}`)),
   ];
 }

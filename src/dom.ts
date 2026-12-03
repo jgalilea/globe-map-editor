@@ -1,4 +1,5 @@
 /** Tiny DOM helpers. */
+import { t } from './i18n';
 import { icon } from './icons';
 
 type Child = Node | string | null | undefined | false;
@@ -150,7 +151,7 @@ export function buildForm<T extends object>(
       reset = h('button', {
         class: 'icon reset',
         type: 'button',
-        title: `Restablecer valor predeterminado (${formatDefault(defaults![f.key], f)})`,
+        title: t('Restablecer valor predeterminado ({0})', formatDefault(defaults![f.key], f)),
         testid: `${f.testid ?? f.key}-reset`,
         onclick: () => {
           rec[f.key] = defaults![f.key];
@@ -193,7 +194,7 @@ function customField<T>(
   });
   const row = h('div', { class: 'field field-custom' }, h('span', { class: 'field-label', text: f.label }), control.element);
   if (defaults && f.key in defaults) {
-    reset = resetButton(`Restablecer valor predeterminado (${formatDefault(defaults[f.key], f)})`, `${f.testid ?? f.key}-reset`, () => {
+    reset = resetButton(t('Restablecer valor predeterminado ({0})', formatDefault(defaults[f.key], f)), `${f.testid ?? f.key}-reset`, () => {
       rec[f.key] = defaults[f.key];
       control.update(rec[f.key]);
       onInput(f.key, rec[f.key]);
@@ -219,7 +220,7 @@ function sameValue(a: unknown, b: unknown): boolean {
 }
 
 function formatDefault<T>(v: unknown, f: FieldDef<T>): string {
-  if (typeof v === 'boolean') return v ? 'activado' : 'desactivado';
+  if (typeof v === 'boolean') return v ? t('activado') : t('desactivado');
   if (f.type === 'select') return f.options?.find(([value]) => value === String(v))?.[1] ?? String(v);
   return `${String(v)}${f.unit && f.unit.length <= 4 ? ' ' + f.unit : ''}`;
 }

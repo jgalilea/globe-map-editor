@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import type { UV, XY } from './geo';
 import { clampV, densify, distToSegment, pathLength, pointInPolygon, polygonArea, samplePath, unwrapNear, uvDistance, wrapU } from './geo';
 import type { Item, LabelPreset, Project } from './model';
@@ -182,7 +183,7 @@ export class Editor {
       this.host.redrawOverlay();
       return null;
     }
-    const item = kind === 'route' ? newRoute(pts, `Ruta ${this.countKind('route') + 1}`) : this.makeRegion(pts);
+    const item = kind === 'route' ? newRoute(pts, t('Ruta {0}', this.countKind('route') + 1)) : this.makeRegion(pts);
     const layer = addItem(this.project, item, this.host.activeLayerId);
     this.host.activeLayerId = layer.id;
     this.tool = 'select';
@@ -199,7 +200,7 @@ export class Editor {
     const active = this.host.activeLayerId ? findLayer(this.project, this.host.activeLayerId) : undefined;
     const continent = !!active && active.type === 'regions' && /contin/i.test(active.name);
     const n = this.countKind('region') + 1;
-    return newRegion(points, continent ? `Continente ${n}` : `Región ${n}`, continent);
+    return newRegion(points, continent ? t('Continente {0}', n) : t('Región {0}', n), continent);
   }
 
   /** Magic wand: a region that follows the borders drawn in the image around `uv`. */
@@ -208,11 +209,11 @@ export class Editor {
     if (!pixels) return null;
     const res = wandRegion(pixels, uv, this.wandOptions);
     if (!res) {
-      this.host.notify('No se encontró ninguna zona en ese punto. Prueba a subir la tolerancia.', true);
+      this.host.notify(t('No se encontró ninguna zona en ese punto. Prueba a subir la tolerancia.'), true);
       return null;
     }
     if (res.coverage > 0.85) {
-      this.host.notify('La selección ocupa casi todo el mapa. Baja la tolerancia para que se detenga en los bordes.', true);
+      this.host.notify(t('La selección ocupa casi todo el mapa. Baja la tolerancia para que se detenga en los bordes.'), true);
       return null;
     }
     const item = this.makeRegion(res.points);
@@ -222,7 +223,7 @@ export class Editor {
     this.host.commit();
     this.host.selectionChanged();
     this.host.redrawOverlay();
-    this.host.notify(`Región creada con ${res.points.length} vértices. Puedes ajustar sus puntos con «Seleccionar».`);
+    this.host.notify(t('Región creada con {0} vértices. Puedes ajustar sus puntos con «Seleccionar».', res.points.length));
     return item;
   }
 
@@ -260,10 +261,10 @@ export class Editor {
     const pathKm = pathLength(this.measure, false, R);
     const directKm = uvDistance(this.measure[0], this.measure[this.measure.length - 1], R);
     const areaKm2 = this.measure.length >= 3 ? polygonArea(this.measure, R) : 0;
-    let text = `Recorrido: ${formatDistance(pathKm, unit)}`;
-    if (this.measure.length > 2) text += ` · En línea recta (ortodrómica): ${formatDistance(directKm, unit)}`;
-    else text += ` (ortodrómica: ${formatDistance(directKm, unit)})`;
-    if (areaKm2 > 0) text += ` · Área encerrada: ${formatArea(areaKm2, unit)}`;
+    let text = t('Recorrido: {0}', formatDistance(pathKm, unit));
+    if (this.measure.length > 2) text += t(' · En línea recta (ortodrómica): {0}', formatDistance(directKm, unit));
+    else text += t(' (ortodrómica: {0})', formatDistance(directKm, unit));
+    if (areaKm2 > 0) text += t(' · Área encerrada: {0}', formatArea(areaKm2, unit));
     return { pathKm, directKm, areaKm2, text };
   }
 
@@ -566,6 +567,8 @@ export class Editor {
     const dense = item.kind !== 'label' && item.points.length > 40;
     for (const h of this.handlesFor(view, item)) {
       if (dense && h.kind === 'mid') continue;
+      // Labels are dragged by their whole box: a dot on the anchor would hide the symbol or text.
+      if (h.kind === 'label') continue;
       ctx.beginPath();
       if (dense) {
         ctx.arc(h.at.x, h.at.y, 3, 0, Math.PI * 2);
@@ -584,7 +587,7 @@ export class Editor {
         ctx.lineWidth = 1.5;
         ctx.stroke();
       } else {
-        ctx.arc(h.at.x, h.at.y, h.kind === 'label' ? HANDLE_R - 2 : HANDLE_R - 1, 0, Math.PI * 2);
+        ctx.arc(h.at.x, h.at.y, HANDLE_R - 1, 0, Math.PI * 2);
         ctx.fillStyle = '#ffffff';
         ctx.fill();
         ctx.strokeStyle = '#0077aa';

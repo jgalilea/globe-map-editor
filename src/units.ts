@@ -1,4 +1,5 @@
 /** Units, number formatting and scale-bar maths. */
+import { getLang, t } from './i18n';
 
 export type UnitId = 'km' | 'mi' | 'leguas' | 'custom';
 
@@ -18,7 +19,7 @@ export interface Unit {
 export const UNITS: Record<Exclude<UnitId, 'custom'>, Unit> = {
   km: { name: 'km', km: 1 },
   mi: { name: 'mi', km: 1.609344 },
-  leguas: { name: 'leguas', km: 5.5727 },
+  leguas: { name: t('leguas'), km: 5.5727 },
 };
 
 export function resolveUnit(s: UnitSettings): Unit {
@@ -29,14 +30,18 @@ export function resolveUnit(s: UnitSettings): Unit {
   return UNITS[s.unit] ?? UNITS.km;
 }
 
-/** Deterministic Spanish-style number formatting: 12.345,6 */
+/**
+ * Deterministic number formatting in the interface language: 12.345,6 in Spanish,
+ * 12,345.6 in English.
+ */
 export function formatNumber(value: number, decimals = 0): string {
   if (!Number.isFinite(value)) return '—';
+  const [group, point] = getLang() === 'en' ? [',', '.'] : ['.', ','];
   const neg = value < 0;
   const fixed = Math.abs(value).toFixed(decimals);
   const [int, frac] = fixed.split('.');
-  const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-  return (neg ? '-' : '') + grouped + (frac ? ',' + frac : '');
+  const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, group);
+  return (neg ? '-' : '') + grouped + (frac ? point + frac : '');
 }
 
 function autoDecimals(v: number): number {
@@ -63,11 +68,12 @@ export function formatDuration(days: number): string {
   if (hours < 1) return `${formatNumber(Math.max(1, Math.round(hours * 60)))} min`;
   if (days < 1) return `${formatNumber(hours, hours < 10 ? 1 : 0)} h`;
   if (days < 60) {
+    const rounded = Number(days.toFixed(days < 10 ? 1 : 0));
     const d = formatNumber(days, days < 10 ? 1 : 0);
-    return `${d} ${d === '1' || d === '1,0' ? 'día' : 'días'}`;
+    return rounded === 1 ? t('{0} día', d) : t('{0} días', d);
   }
   const months = days / 30;
-  return `${formatNumber(months, 1)} meses`;
+  return t('{0} meses', formatNumber(months, 1));
 }
 
 export interface TravelMode {
@@ -78,13 +84,13 @@ export interface TravelMode {
 }
 
 export const TRAVEL_MODES: TravelMode[] = [
-  { id: 'walk', name: 'A pie', kmPerDay: 30 },
-  { id: 'horse', name: 'A caballo', kmPerDay: 60 },
-  { id: 'cart', name: 'Carreta', kmPerDay: 25 },
-  { id: 'ship', name: 'Barco de vela', kmPerDay: 150 },
-  { id: 'flight', name: 'Vuelo / dragón', kmPerDay: 500 },
-  { id: 'starship', name: 'Nave', kmPerDay: 20000 },
-  { id: 'custom', name: 'Personalizado', kmPerDay: 40 },
+  { id: 'walk', name: t('A pie'), kmPerDay: 30 },
+  { id: 'horse', name: t('A caballo'), kmPerDay: 60 },
+  { id: 'cart', name: t('Carreta'), kmPerDay: 25 },
+  { id: 'ship', name: t('Barco de vela'), kmPerDay: 150 },
+  { id: 'flight', name: t('Vuelo / dragón'), kmPerDay: 500 },
+  { id: 'starship', name: t('Nave'), kmPerDay: 20000 },
+  { id: 'custom', name: t('Personalizado'), kmPerDay: 40 },
 ];
 
 export function travelDays(km: number, kmPerDay: number): number {

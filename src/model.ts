@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import type { UV } from './geo';
 import type { UnitId } from './units';
 import { TRAVEL_MODES } from './units';
@@ -185,9 +186,9 @@ export const KIND_FOR_LAYER: Record<LayerType, Item['kind']> = {
 };
 
 export const LAYER_TYPE_NAMES: Record<LayerType, string> = {
-  labels: 'Nombres',
-  routes: 'Rutas',
-  regions: 'Regiones',
+  labels: t('Nombres'),
+  routes: t('Rutas'),
+  regions: t('Regiones'),
 };
 
 let counter = 0;
@@ -217,15 +218,15 @@ export function createLayer(type: LayerType, name?: string): Layer {
 }
 
 /** A new project with the default layer stack (bottom → top). */
-export function createProject(name = 'Mi mundo'): Project {
+export function createProject(name = t('Mi mundo')): Project {
   return {
     version: 1,
     name,
     layers: [
-      createLayer('regions', 'Continentes'),
-      createLayer('regions', 'Regiones'),
-      createLayer('routes', 'Rutas'),
-      createLayer('labels', 'Nombres'),
+      createLayer('regions', t('Continentes')),
+      createLayer('regions', t('Regiones')),
+      createLayer('routes', t('Rutas')),
+      createLayer('labels', t('Nombres')),
     ],
     settings: defaultSettings(),
   };
@@ -235,28 +236,28 @@ export type LabelPreset = 'continent' | 'region' | 'city' | 'capital' | 'sea';
 
 export const LABEL_PRESETS: Record<LabelPreset, { name: string; props: Partial<LabelItem> }> = {
   continent: {
-    name: 'Continente',
+    name: t('Continente'),
     props: { size: 46, uppercase: true, spacing: 10, bold: true, italic: false, marker: 'none', color: '#3b2a17', halo: '#f3e6c4' },
   },
   region: {
-    name: 'Región / reino',
+    name: t('Región / reino'),
     props: { size: 26, uppercase: true, spacing: 4, bold: false, italic: false, marker: 'none', color: '#4a2f1a', halo: '#f3e6c4' },
   },
   city: {
-    name: 'Ciudad',
+    name: t('Ciudad'),
     props: { size: 16, uppercase: false, spacing: 0, bold: false, italic: false, marker: 'dot', color: '#1e1e1e', halo: '#ffffff' },
   },
   capital: {
-    name: 'Capital',
+    name: t('Capital'),
     props: { size: 19, uppercase: false, spacing: 0, bold: true, italic: false, marker: 'star', color: '#1e1e1e', halo: '#ffffff' },
   },
   sea: {
-    name: 'Mar / océano',
+    name: t('Mar / océano'),
     props: { size: 30, uppercase: false, spacing: 6, bold: false, italic: true, marker: 'none', color: '#d8ecff', halo: '#14324f' },
   },
 };
 
-export function newLabel(u: number, v: number, text = 'Nuevo nombre', preset: LabelPreset = 'city'): LabelItem {
+export function newLabel(u: number, v: number, text = t('Nuevo nombre'), preset: LabelPreset = 'city'): LabelItem {
   return {
     id: uid('label'),
     kind: 'label',
@@ -278,7 +279,7 @@ export function newLabel(u: number, v: number, text = 'Nuevo nombre', preset: La
   };
 }
 
-export function newRoute(points: UV[], name = 'Ruta'): RouteItem {
+export function newRoute(points: UV[], name = t('Ruta')): RouteItem {
   const mode = TRAVEL_MODES[1];
   return {
     id: uid('route'),
@@ -298,7 +299,7 @@ export function newRoute(points: UV[], name = 'Ruta'): RouteItem {
   };
 }
 
-export function newRegion(points: UV[], name = 'Región', continent = false): RegionItem {
+export function newRegion(points: UV[], name = t('Región'), continent = false): RegionItem {
   return {
     id: uid('region'),
     kind: 'region',
@@ -509,7 +510,7 @@ function parseItem(raw: unknown): Item | null {
 /** Parses and sanitises project JSON (from a file or the undo history). Throws on garbage. */
 export function parseProject(input: unknown): Project {
   const raw = typeof input === 'string' ? JSON.parse(input) : input;
-  if (!isObj(raw) || !Array.isArray(raw.layers)) throw new Error('El archivo no es un proyecto válido.');
+  if (!isObj(raw) || !Array.isArray(raw.layers)) throw new Error(t('El archivo no es un proyecto válido.'));
   const s = isObj(raw.settings) ? raw.settings : {};
   const d = defaultSettings();
   let budget: number = LIMITS.items;
@@ -530,7 +531,7 @@ export function parseProject(input: unknown): Project {
   });
   return {
     version: 1,
-    name: str(raw.name, 'Mi mundo'),
+    name: str(raw.name, t('Mi mundo')),
     layers,
     settings: {
       radiusKm: num(s.radiusKm, d.radiusKm) > 0 ? rng(s.radiusKm, d.radiusKm, 1, 1e9) : d.radiusKm,
@@ -567,9 +568,9 @@ export function parseProjectFile(text: string): ProjectFile {
   try {
     raw = JSON.parse(text);
   } catch {
-    throw new Error('El archivo no es JSON válido.');
+    throw new Error(t('El archivo no es JSON válido.'));
   }
-  if (!isObj(raw) || raw.app !== 'globe-map-editor') throw new Error('El archivo no es un proyecto de Globe Map Editor.');
+  if (!isObj(raw) || raw.app !== 'globe-map-editor') throw new Error(t('El archivo no es un proyecto de Globe Map Editor.'));
   // Only embedded raster images: no remote URLs (privacy) and no SVG (scripts).
   const image = typeof raw.image === 'string' && /^data:image\/(png|jpeg|webp|gif|bmp|avif);base64,/i.test(raw.image) ? raw.image : null;
   const seed = typeof raw.seed === 'number' && Number.isFinite(raw.seed) ? Math.floor(raw.seed) : null;

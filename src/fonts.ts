@@ -6,6 +6,7 @@
  * of the app simply fall back to the generic family. The font is downloaded from Google the
  * first time it is used; the service worker keeps a copy so it also works offline later.
  */
+import { t } from './i18n';
 
 export interface FontChoice {
   /** CSS font list stored in the label. */
@@ -19,8 +20,8 @@ export const BASIC_FONTS: FontChoice[] = [
   { value: "'Palatino Linotype', 'Book Antiqua', Palatino, serif", name: 'Palatino' },
   { value: "'Times New Roman', serif", name: 'Times' },
   { value: "'Trebuchet MS', system-ui, sans-serif", name: 'Sans' },
-  { value: "'Courier New', monospace", name: 'Monoespaciada' },
-  { value: "Papyrus, fantasy, 'Segoe Script', cursive", name: 'Fantasía' },
+  { value: "'Courier New', monospace", name: t('Monoespaciada') },
+  { value: "Papyrus, fantasy, 'Segoe Script', cursive", name: t('Fantasía') },
   { value: "'Orbitron', 'Eurostile', 'Bank Gothic', 'Arial Black', sans-serif", name: 'Sci-fi' },
 ];
 
@@ -29,27 +30,27 @@ type Generic = 'serif' | 'sans-serif' | 'monospace' | 'cursive';
 /** A selection of Google Fonts that suit maps, grouped for the menu. */
 export const GOOGLE_FONT_GROUPS: Array<{ name: string; generic: Generic; families: string[] }> = [
   {
-    name: 'Fantasía y medieval',
+    name: t('Fantasía y medieval'),
     generic: 'serif',
     families: ['Cinzel', 'Cinzel Decorative', 'MedievalSharp', 'Uncial Antiqua', 'IM Fell English', 'IM Fell English SC', 'Pirata One', 'Almendra', 'Almendra SC', 'Metamorphous', 'Grenze Gotisch', 'UnifrakturMaguntia', 'Macondo', 'Eagle Lake'],
   },
   {
-    name: 'Clásicas',
+    name: t('Clásicas'),
     generic: 'serif',
     families: ['Cormorant Garamond', 'EB Garamond', 'Playfair Display', 'Libre Baskerville', 'Crimson Text', 'Spectral'],
   },
   {
-    name: 'Ciencia ficción',
+    name: t('Ciencia ficción'),
     generic: 'sans-serif',
     families: ['Orbitron', 'Audiowide', 'Exo 2', 'Rajdhani', 'Michroma', 'Oxanium', 'Syncopate', 'Turret Road', 'Share Tech Mono'],
   },
   {
-    name: 'Modernas',
+    name: t('Modernas'),
     generic: 'sans-serif',
     families: ['Josefin Sans', 'Raleway', 'Oswald', 'Montserrat', 'Bebas Neue'],
   },
   {
-    name: 'Manuscritas',
+    name: t('Manuscritas'),
     generic: 'cursive',
     families: ['Caveat', 'Dancing Script', 'Kaushan Script', 'Tangerine', 'Rock Salt'],
   },

@@ -2,6 +2,7 @@
  * Draws the map plus every visible layer into an equirectangular canvas. The same picture is
  * shown on the flat view, used as the globe texture and downloaded as PNG.
  */
+import { t } from './i18n';
 import { iconPaths } from './map-icons';
 import type { UV } from './geo';
 import { pathLength, pointAlong, polygonArea, polygonCentroid, samplePath } from './geo';
@@ -364,14 +365,14 @@ export function drawScaleBar(ctx: Ctx, canvasW: number, canvasH: number, project
   ctx.strokeRect(x, y, bar.px, h);
   ctx.fillStyle = color;
   // Without a background, a thin halo keeps the text legible on the map.
-  const text = (t: string, tx: number, ty: number) => {
+  const text = (str: string, tx: number, ty: number) => {
     if (!st.scaleBackground) {
       ctx.strokeStyle = alt;
       ctx.lineWidth = Math.max(2, fs * 0.25);
       ctx.lineJoin = 'round';
-      ctx.strokeText(t, tx, ty);
+      ctx.strokeText(str, tx, ty);
     }
-    ctx.fillText(t, tx, ty);
+    ctx.fillText(str, tx, ty);
   };
   ctx.font = `${fs}px system-ui, sans-serif`;
   ctx.textBaseline = 'bottom';
@@ -383,7 +384,7 @@ export function drawScaleBar(ctx: Ctx, canvasW: number, canvasH: number, project
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     ctx.font = `${fs * 0.8}px system-ui, sans-serif`;
-    text('Escala en el ecuador', x, y + h + 4);
+    text(t('Escala en el ecuador'), x, y + h + 4);
   }
   ctx.restore();
 }

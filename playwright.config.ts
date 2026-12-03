@@ -12,6 +12,8 @@ export default defineConfig({
     trace: 'retain-on-failure',
     viewport: { width: 1400, height: 900 },
     acceptDownloads: true,
+    // The interface follows the browser language; tests are written against the Spanish one.
+    locale: 'es-ES',
   },
   projects: [
     {

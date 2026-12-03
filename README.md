@@ -43,6 +43,10 @@ npm run test:e2e     # tests end-to-end (Playwright, construye y sirve la app)
 npm run test:all     # typecheck + unitarios + build + e2e
 ```
 
+## Idiomas
+
+La interfaz está en **español** e **inglés**. Al abrirla por primera vez usa el idioma del navegador (español si es español, inglés en los demás casos) y se puede cambiar en el menú de la barra superior; la elección se recuerda. Al cambiar de idioma no se pierde el trabajo. También se traducen los textos que se dibujan en el mapa (escala, distancias y duraciones), el formato de los números (1.234,5 / 1,234.5) y los nombres por defecto («Mi mundo», capas…) mientras no los cambies.
+
 Tecnologías: TypeScript, Vite, three.js, gifenc y [Tabler Icons](https://tabler.io/icons) (incluidos en el build, funcionan sin conexión).
 
 ## GitHub Actions
