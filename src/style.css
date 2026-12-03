@@ -605,7 +605,3 @@ button.reset {
 button.reset.is-default {
   visibility: hidden;
 }
-
-button.reset-all {
-  color: var(--muted);
-}

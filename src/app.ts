@@ -604,7 +604,7 @@ export class App implements EditorHost {
       h(
         'div',
         { class: 'group' },
-        h('button', { class: 'primary', testid: 'upload', onclick: () => fileInput.click(), title: 'Subir un mapa equirectangular (proporción 2:1)' }, '⬆ Subir mapa'),
+        h('button', { class: 'primary', testid: 'upload', onclick: () => this.confirmReplaceImage() && fileInput.click(), title: 'Subir un mapa equirectangular (proporción 2:1)' }, '⬆ Subir mapa'),
         h('button', { testid: 'random-planet', title: 'Generar un planeta aleatorio', onclick: () => this.randomPlanet() }, '🎲 Aleatorio'),
         fileInput,
         projectInput,
@@ -625,7 +625,7 @@ export class App implements EditorHost {
         h('button', { testid: 'export-globe', title: 'Descargar la vista actual del globo', onclick: () => this.exportGlobePng() }, '⬇ Globo PNG'),
         h('button', { testid: 'new-project', title: 'Empezar un mapa nuevo', onclick: () => this.newProject() }, '✚ Nuevo'),
         h('button', { testid: 'save-project', title: 'Guardar proyecto (.json)', onclick: () => this.saveProject() }, '💾 Guardar'),
-        h('button', { testid: 'open-project', title: 'Abrir proyecto (.json)', onclick: () => projectInput.click() }, '📂 Abrir'),
+        h('button', { testid: 'open-project', title: 'Abrir proyecto (.json)', onclick: () => this.confirmReplaceProject() && projectInput.click() }, '📂 Abrir'),
       ),
     );
 
@@ -656,7 +656,10 @@ export class App implements EditorHost {
       e.preventDefault();
       viewport.classList.remove('dragging');
       const f = e.dataTransfer?.files?.[0];
-      if (f) this.loadImageFile(f).catch((err: Error) => this.toast(err.message, true));
+      if (!f) return;
+      const isProject = f.name.endsWith('.json');
+      if (!(isProject ? this.confirmReplaceProject() : this.confirmReplaceImage())) return;
+      this.loadImageFile(f).catch((err: Error) => this.toast(err.message, true));
     });
 
     // Sidebars
@@ -741,7 +744,25 @@ export class App implements EditorHost {
     else this.flat.fit();
   }
 
+  /** True if there is work that loading something else would throw away. */
+  hasEdits(): boolean {
+    return this.project.layers.some((l) => l.items.length > 0) || this.history.canUndo;
+  }
+
+  /** Asks before replacing an uploaded map image (cannot be undone). */
+  confirmReplaceImage(): boolean {
+    if (!this.baseImageDataUrl) return true;
+    return confirm('Se sustituirá la imagen de tu mapa por otra. Esto no se puede deshacer (los nombres, rutas y regiones se mantienen). ¿Continuar?');
+  }
+
+  /** Asks before opening a project over the current work. */
+  confirmReplaceProject(): boolean {
+    if (!this.baseImageDataUrl && !this.hasEdits()) return true;
+    return confirm('Abrir un proyecto reemplazará el mapa y todas las ediciones actuales. Guárdalos antes con «Guardar» si los quieres conservar. ¿Continuar?');
+  }
+
   randomPlanet(): void {
+    if (!this.confirmReplaceImage()) return;
     const seed = Math.floor(Math.random() * 1e6);
     this.generatePlanet(seed);
     this.toast(`Planeta aleatorio generado (semilla ${seed}).`);
@@ -1316,6 +1337,7 @@ export class App implements EditorHost {
               testid: 'gif-delete',
               title: 'Eliminar el GIF generado',
               onclick: () => {
+                if (!confirm('¿Eliminar el GIF generado? Si no lo has descargado, tendrás que generarlo de nuevo.')) return;
                 URL.revokeObjectURL(url);
                 this.lastGif = null;
                 result.replaceChildren();

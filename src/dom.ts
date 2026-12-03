@@ -50,7 +50,6 @@ export function buildForm<T extends object>(
   const defaults = (typeof opts.defaults === 'function' ? opts.defaults() : opts.defaults) as Record<string, unknown> | undefined;
   /** Per-field refresh from `obj` (after a reset). */
   const syncs: Array<() => void> = [];
-  const resettable: Array<keyof T & string> = [];
   for (const f of fields) {
     const id = `f-${f.testid ?? f.key}-${Math.random().toString(36).slice(2, 7)}`;
     let input: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
@@ -134,7 +133,6 @@ export function buildForm<T extends object>(
       if (reset) reset.classList.toggle('is-default', sameValue(v, defaults![f.key]));
     };
     if (hasDefault) {
-      resettable.push(f.key);
       reset = h('button', {
         class: 'icon reset',
         type: 'button',
@@ -157,30 +155,13 @@ export function buildForm<T extends object>(
     syncs.push(sync);
     form.append(row);
   }
-  if (defaults && resettable.length > 1) {
-    form.append(
-      h('div', { class: 'row' }, h('button', {
-        type: 'button',
-        class: 'small reset-all',
-        testid: `${opts.id ?? 'form'}-reset-all`,
-        onclick: () => {
-          for (const key of resettable) {
-            rec[key] = defaults[key];
-            onInput(key, rec[key]);
-          }
-          syncs.forEach((fn) => fn());
-          onCommit(resettable[resettable.length - 1]);
-        },
-      }, '↺ Restablecer valores predeterminados')),
-    );
-  }
   return form;
 }
 
 export interface FormOptions<T> {
   /** Default values; fields listed here get a "restore default" button. */
   defaults?: Partial<T> | (() => Partial<T>);
-  /** Prefix for the "reset all" button's test id. */
+  /** Identifies the form (for tests). */
   id?: string;
 }
 

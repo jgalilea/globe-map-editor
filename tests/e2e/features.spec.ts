@@ -117,6 +117,10 @@ test('el GIF generado se puede eliminar', async ({ page }) => {
   await page.getByTestId('gif-fps-value').press('Enter');
   await page.getByTestId('gif-create').click();
   await expect(page.getByTestId('gif-preview')).toBeVisible({ timeout: 30_000 });
+  page.once('dialog', (d) => void d.dismiss());
+  await page.getByTestId('gif-delete').click();
+  await expect(page.getByTestId('gif-preview')).toBeVisible(); // cancelled
+  page.once('dialog', (d) => void d.accept());
   await page.getByTestId('gif-delete').click();
   await expect(page.getByTestId('gif-preview')).toHaveCount(0);
   await expect(page.getByTestId('gif-download')).toHaveCount(0);

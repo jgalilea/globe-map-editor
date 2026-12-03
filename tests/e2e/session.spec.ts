@@ -101,15 +101,12 @@ test('los valores se pueden restablecer a los predeterminados', async ({ page })
   await page.getByTestId('undo').click();
   expect(await appState<number>(page, 'app.project.layers[3].items[0].size')).toBe(90);
 
-  // "Reset all" on the scale settings.
-  await page.getByTestId('scale-background').uncheck();
+  // No general "reset all" buttons, only per-value ones.
+  await expect(page.locator('text=Restablecer valores predeterminados')).toHaveCount(0);
   await page.getByTestId('scale-size-value').fill('3');
   await page.getByTestId('scale-size-value').press('Enter');
-  await page.getByTestId('radius').fill('1000');
-  await page.getByTestId('radius').press('Enter');
-  await page.getByTestId('scale-reset-all').click();
-  expect(await appState<any>(page, 'app.project.settings')).toMatchObject({ radiusKm: 6371, scaleBackground: true, scaleSize: 1 });
-  await expect(page.getByTestId('scale-background')).toBeChecked();
+  await page.getByTestId('scale-size-reset').click();
+  expect(await appState<number>(page, 'app.project.settings.scaleSize')).toBe(1);
 
   // Globe settings.
   await page.locator('summary', { hasText: 'Globo' }).click();
@@ -135,4 +132,61 @@ test('la varita usa tolerancia 50 por defecto y se puede restablecer', async ({ 
   await page.getByTestId('wand-reset').click();
   await expect(page.getByTestId('wand-tolerance')).toHaveValue('50');
   expect(await appState<number>(page, 'app.editor.wandOptions.tolerance')).toBe(50);
+});
+
+test('pide confirmación antes de sustituir el mapa subido', async ({ page }) => {
+  await openApp(page);
+  const png = await makePng(page, 800, 400);
+  await page.getByTestId('file-input').setInputFiles({ name: 'Reino.png', mimeType: 'image/png', buffer: png });
+  await expect(page.getByTestId('toast').first()).toContainText('800×400');
+  const image = () => appState<string | null>(page, 'app.baseImageDataUrl');
+
+  // Cancel: the uploaded map stays.
+  let message = '';
+  page.once('dialog', (d) => {
+    message = d.message();
+    void d.dismiss();
+  });
+  await page.getByTestId('random-planet').click();
+  expect(message).toContain('no se puede deshacer');
+  expect(await image()).not.toBeNull();
+
+  // The upload button asks too (and does not open the file picker when cancelled).
+  page.once('dialog', (d) => void d.dismiss());
+  await page.getByTestId('upload').click();
+  expect(await image()).not.toBeNull();
+
+  // Accept: replaced by a generated planet.
+  page.once('dialog', (d) => void d.accept());
+  await page.getByTestId('random-planet').click();
+  expect(await image()).toBeNull();
+  expect(await appState<number | null>(page, 'app.seed')).not.toBeNull();
+});
+
+test('sin mapa propio, «Aleatorio» no pregunta', async ({ page }) => {
+  await openApp(page);
+  let asked = false;
+  page.on('dialog', (d) => {
+    asked = true;
+    void d.dismiss();
+  });
+  const before = await appState<number>(page, 'app.seed');
+  await page.getByTestId('random-planet').click();
+  expect(asked).toBe(false);
+  expect(await appState<number>(page, 'app.seed')).not.toBe(before);
+});
+
+test('pide confirmación antes de abrir un proyecto sobre el trabajo actual', async ({ page }) => {
+  await openApp(page);
+  await drawPath(page, 'route', [[0.2, 0.5], [0.3, 0.45]]);
+  let asked = false;
+  page.once('dialog', (d) => {
+    asked = true;
+    void d.dismiss();
+  });
+  const chooser = page.waitForEvent('filechooser', { timeout: 1000 }).catch(() => null);
+  await page.getByTestId('open-project').click();
+  expect(asked).toBe(true);
+  expect(await chooser).toBeNull();
+  expect(await appState<number>(page, 'app.project.layers[2].items.length')).toBe(1);
 });
