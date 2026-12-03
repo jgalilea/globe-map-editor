@@ -27,7 +27,7 @@ import {
   type LabelPreset,
 } from './model';
 import { generatePlanetCanvas } from './procedural';
-import { drawMarker, renderComposite } from './render';
+import { renderComposite } from './render';
 import { buildForm, download, h, slugify, type CustomControl, type FieldDef } from './dom';
 import { TRAVEL_MODES, formatArea, formatDistance, formatDuration, formatNumber, resolveUnit, travelDays } from './units';
 import { FlatView } from './views/flat';
@@ -38,7 +38,7 @@ import { gifPlan } from './gif-plan';
 import type { Pixels, WandOptions } from './wand';
 import { icon, withIcon, type IconName } from './icons';
 import { BASIC_FONTS, GOOGLE_FONT_GROUPS, cleanFamily, googleFamily, googleFontValue, loadGoogleFont } from './fonts';
-import { ALL_MARKERS } from './map-icons';
+import { MARKER_GROUPS, markerSvg } from './map-icons';
 import { loadState, saveState } from './storage';
 
 const MAX_WORKING_WIDTH = 4096;
@@ -1076,12 +1076,12 @@ export class App implements EditorHost {
     for (const f of BASIC_FONTS) basic.append(h('option', { value: f.value, text: f.name }));
     select.append(basic);
     for (const g of GOOGLE_FONT_GROUPS) {
-      const group = h('optgroup', { label: `Google Fonts · ${g.name}` });
+      const group = h('optgroup', { label: `Google · ${g.name}` });
       for (const fam of g.families) group.append(h('option', { value: googleFontValue(fam), text: fam }));
       select.append(group);
     }
-    const custom = h('optgroup', { label: 'Google Fonts · Otras' });
-    custom.append(h('option', { value: OTHER, text: 'Otra fuente de Google Fonts…' }));
+    const custom = h('optgroup', { label: 'Google · Otras' });
+    custom.append(h('option', { value: OTHER, text: 'Otra de Google Fonts…' }));
     select.append(custom);
     const status = h('div', { class: 'muted small font-status', testid: 'font-status' });
     const nameInput = h('input', { type: 'text', placeholder: 'Nombre exacto, p. ej. Lobster', testid: 'font-other-name', spellcheck: false, maxLength: 60 });
@@ -1149,37 +1149,33 @@ export class App implements EditorHost {
     } };
   }
 
-  /** Grid of map symbols (shapes and icons) drawn exactly as they appear on the map. */
+  /**
+   * Symbol menu, grouped by theme. Each option shows its icon (browsers with customizable
+   * <select>); elsewhere it is a normal menu with the names.
+   */
   private markerControl(value: Marker, set: (value: unknown, commit: boolean) => void): CustomControl {
-    const grid = h('div', { class: 'marker-grid', role: 'radiogroup', 'aria-label': 'Símbolo' });
-    const buttons = new Map<Marker, HTMLButtonElement>();
-    const mark = (v: Marker) => {
-      for (const [id, b] of buttons) {
-        b.classList.toggle('active', id === v);
-        b.setAttribute('aria-checked', String(id === v));
+    const select = h('select', { testid: 'label-marker', class: 'marker-select', title: 'Símbolo junto al nombre' });
+    // Shows the chosen option's icon and name in the closed menu.
+    const button = document.createElement('button');
+    button.append(document.createElement('selectedcontent'));
+    select.append(button);
+    for (const g of MARKER_GROUPS) {
+      const group = h('optgroup', { label: g.name });
+      for (const m of g.items) {
+        const opt = h('option', { value: m.id });
+        const tpl = document.createElement('template');
+        tpl.innerHTML = markerSvg(m.id);
+        const svg = tpl.content.firstElementChild as SVGSVGElement;
+        svg.setAttribute('class', 'marker-icon');
+        svg.setAttribute('aria-hidden', 'true');
+        opt.append(svg, h('span', { text: m.name }));
+        group.append(opt);
       }
-    };
-    for (const m of ALL_MARKERS) {
-      const c = h('canvas', { width: 44, height: 44 });
-      const ctx = c.getContext('2d')!;
-      ctx.translate(22, 22);
-      if (m.id === 'none') {
-        ctx.strokeStyle = '#8b97a8';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.moveTo(-9, 9);
-        ctx.lineTo(9, -9);
-        ctx.stroke();
-      } else drawMarker(ctx, m.id, 30, '#e6edf3', 'transparent');
-      const b = h('button', { type: 'button', class: 'marker-btn', title: m.name, role: 'radio', 'aria-label': m.name, testid: `marker-${m.id}`, onclick: () => {
-        mark(m.id);
-        set(m.id, true);
-      } }, c);
-      buttons.set(m.id, b);
-      grid.append(b);
+      select.append(group);
     }
-    mark(value);
-    return { element: grid, update: (v) => mark(v as Marker) };
+    select.value = value;
+    select.addEventListener('change', () => set(select.value, true));
+    return { element: select, update: (v) => (select.value = String(v)) };
   }
 
   private labelForm(item: LabelItem, live: () => void): HTMLElement {

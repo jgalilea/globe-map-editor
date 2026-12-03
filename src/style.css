@@ -714,23 +714,121 @@ button.danger svg.ti,
   display: none;
 }
 
-.marker-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(30px, 1fr));
-  gap: 3px;
+
+/* ---------- Drop-down menus ----------
+ * Customizable <select> (Chrome 135+): the list opens inside the page, flips to the side
+ * and edge where it fits (never cut off by the window) and can show icons. Other browsers
+ * keep their native menus. */
+
+@supports (appearance: base-select) {
+  select,
+  ::picker(select) {
+    appearance: base-select;
+  }
+
+  select {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 6px;
+    cursor: pointer;
+  }
+
+  select:hover {
+    border-color: var(--accent);
+  }
+
+  select::picker-icon {
+    color: var(--muted);
+    margin-inline-start: auto;
+  }
+
+  ::picker(select) {
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 4px;
+    box-shadow: 0 10px 30px rgb(0 0 0 / 45%);
+    max-block-size: min(70vh, 480px);
+    overflow-y: auto;
+    /* Below the menu by default; above it, or opening towards the other side, if it does not fit. */
+    position-area: block-end span-inline-end;
+    position-try-fallbacks: block-end span-inline-start, block-start span-inline-end, block-start span-inline-start;
+    position-try-order: most-block-size;
+    max-inline-size: calc(100vw - 16px);
+  }
+
+  option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px;
+    border-radius: 5px;
+    font-weight: normal;
+    color: var(--text);
+    font-size: 13px;
+    text-transform: none;
+    letter-spacing: normal;
+  }
+
+  option:hover,
+  option:focus-visible {
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+    outline: none;
+  }
+
+  option:checked {
+    background: color-mix(in srgb, var(--accent) 32%, transparent);
+  }
+
+  option::checkmark {
+    display: none;
+  }
+
+  optgroup {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding-top: 4px;
+  }
+
+  optgroup + optgroup {
+    border-top: 1px solid var(--border);
+    margin-top: 4px;
+  }
+
+  /* The closed symbol menu shows the chosen icon and name. */
+  select > button {
+    all: unset;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    flex: 1;
+  }
+
+  selectedcontent {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .marker-select::picker(select) {
+    min-inline-size: 230px;
+  }
 }
 
-.marker-btn {
-  padding: 3px;
-  aspect-ratio: 1;
+.marker-icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
 }
 
-.marker-btn canvas {
-  width: 22px;
-  height: 22px;
-}
-
-.marker-btn.active {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
+.marker-select {
+  width: 100%;
 }

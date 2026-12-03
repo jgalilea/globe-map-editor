@@ -93,16 +93,23 @@ test('al abrir un proyecto descarga sus fuentes de Google', async ({ page }) => 
   await expect.poll(() => page.evaluate(() => [...document.fonts].some((f) => f.family.replace(/"/g, '') === 'MedievalSharp' && f.status === 'loaded'))).toBe(true);
 });
 
-test('los nombres tienen símbolos de mapa (puerto, puente, casa…)', async ({ page }) => {
+test('los nombres tienen símbolos de mapa agrupados por temática en un desplegable', async ({ page }) => {
   await openApp(page);
   await placeLabel(page);
-  await expect(page.locator('.marker-btn')).toHaveCount(25);
-  for (const [id, name] of [['port', 'Puerto'], ['bridge', 'Puente'], ['house', 'Casa'], ['city', 'Ciudad']]) {
-    await expect(page.getByTestId(`marker-${id}`)).toHaveAttribute('title', name);
-  }
-  await page.getByTestId('marker-port').click();
+  const menu = page.getByTestId('label-marker');
+  const groups = await menu.locator('optgroup').evaluateAll((gs) => gs.map((g) => (g as HTMLOptGroupElement).label));
+  expect(groups).toEqual(['Básicos', 'Fantasía y medieval', 'Moderno', 'Ciencia ficción', 'Naturaleza', 'Mapa y general']);
+  const inGroup = (g: string) => menu.locator(`optgroup[label="${g}"] option`).evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
+  expect(await inGroup('Fantasía y medieval')).toContain('sailboat');
+  expect(await inGroup('Moderno')).toContain('ship');
+  expect(await inGroup('Ciencia ficción')).toContain('rocket');
+  expect(await inGroup('Mapa y general')).toEqual(expect.arrayContaining(['port', 'bridge', 'store']));
+  // Every option shows its icon next to the name.
+  expect(await menu.locator('option').count()).toBe(73);
+  expect(await menu.locator('option svg.marker-icon').count()).toBe(73);
+  await menu.selectOption('port');
   expect((await label(page)).marker).toBe('port');
-  await expect(page.getByTestId('marker-port')).toHaveAttribute('aria-checked', 'true');
+  await expect(menu.locator('selectedcontent')).toContainText('Puerto');
   // The icon is drawn on the map: the pixels left of the text change between symbols.
   const sample = () =>
     page.evaluate(() => {
@@ -117,9 +124,9 @@ test('los nombres tienen símbolos de mapa (puerto, puente, casa…)', async ({ 
       return sum;
     });
   const withPort = await sample();
-  await page.getByTestId('marker-bridge').click();
+  await menu.selectOption('bridge');
   const withBridge = await sample();
-  await page.getByTestId('marker-none').click();
+  await menu.selectOption('none');
   const withNone = await sample();
   expect(withPort).not.toBe(withNone);
   expect(withBridge).not.toBe(withPort);
@@ -151,4 +158,24 @@ test('una fuente de Google ya usada funciona sin conexión', async ({ page, cont
   await expect.poll(() => page.evaluate(() => [...document.fonts].some((f) => f.family.replace(/"/g, '') === 'Cinzel' && f.status === 'loaded'))).toBe(true);
   expect(network).toBe(0);
   await context.setOffline(false);
+});
+
+test('los desplegables del panel derecho no se salen de la ventana', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await openApp(page);
+  await placeLabel(page);
+  const supported = await page.evaluate(() => CSS.supports('appearance', 'base-select'));
+  test.skip(!supported, 'Navegador sin <select> personalizable: usa su menú nativo');
+  for (const id of ['label-font', 'label-marker']) {
+    await page.getByTestId(id).click();
+    const picker = await page.getByTestId(id).evaluate((s) => {
+      const opts = [...(s as HTMLSelectElement).options].map((o) => o.getBoundingClientRect()).filter((r) => r.width > 0);
+      return { shown: opts.length, left: Math.min(...opts.map((r) => r.left)), right: Math.max(...opts.map((r) => r.right)), top: Math.min(...opts.map((r) => r.top)) };
+    });
+    expect(picker.shown).toBeGreaterThan(5);
+    expect(picker.left).toBeGreaterThanOrEqual(0);
+    expect(picker.right).toBeLessThanOrEqual(1400);
+    expect(picker.top).toBeGreaterThanOrEqual(0);
+    await page.mouse.click(700, 880);
+  }
 });
