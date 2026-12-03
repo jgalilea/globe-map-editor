@@ -1,0 +1,85 @@
+/**
+ * Tabler Icons (https://tabler.io/icons, MIT), bundled as inline SVG so they work offline.
+ */
+import arrowBackUp from '@tabler/icons/outline/arrow-back-up.svg?raw';
+import arrowDown from '@tabler/icons/outline/arrow-down.svg?raw';
+import arrowForwardUp from '@tabler/icons/outline/arrow-forward-up.svg?raw';
+import arrowUp from '@tabler/icons/outline/arrow-up.svg?raw';
+import arrowsMaximize from '@tabler/icons/outline/arrows-maximize.svg?raw';
+import deviceFloppy from '@tabler/icons/outline/device-floppy.svg?raw';
+import dice5 from '@tabler/icons/outline/dice-5.svg?raw';
+import download from '@tabler/icons/outline/download.svg?raw';
+import filePlus from '@tabler/icons/outline/file-plus.svg?raw';
+import folderOpen from '@tabler/icons/outline/folder-open.svg?raw';
+import map from '@tabler/icons/outline/map.svg?raw';
+import mapDown from '@tabler/icons/outline/map-down.svg?raw';
+import movie from '@tabler/icons/outline/movie.svg?raw';
+import photoDown from '@tabler/icons/outline/photo-down.svg?raw';
+import pointer from '@tabler/icons/outline/pointer.svg?raw';
+import polygon from '@tabler/icons/outline/polygon.svg?raw';
+import restore from '@tabler/icons/outline/restore.svg?raw';
+import route from '@tabler/icons/outline/route.svg?raw';
+import rulerMeasure from '@tabler/icons/outline/ruler-measure.svg?raw';
+import trash from '@tabler/icons/outline/trash.svg?raw';
+import typography from '@tabler/icons/outline/typography.svg?raw';
+import upload from '@tabler/icons/outline/upload.svg?raw';
+import wand from '@tabler/icons/outline/wand.svg?raw';
+import world from '@tabler/icons/outline/world.svg?raw';
+import worldDownload from '@tabler/icons/outline/world-download.svg?raw';
+import x from '@tabler/icons/outline/x.svg?raw';
+
+const ICONS = {
+  'arrow-back-up': arrowBackUp,
+  'arrow-down': arrowDown,
+  'arrow-forward-up': arrowForwardUp,
+  'arrow-up': arrowUp,
+  'arrows-maximize': arrowsMaximize,
+  'device-floppy': deviceFloppy,
+  'dice-5': dice5,
+  download,
+  'file-plus': filePlus,
+  'folder-open': folderOpen,
+  map,
+  'map-down': mapDown,
+  movie,
+  'photo-down': photoDown,
+  pointer,
+  polygon,
+  restore,
+  route,
+  'ruler-measure': rulerMeasure,
+  trash,
+  typography,
+  upload,
+  wand,
+  world,
+  'world-download': worldDownload,
+  x,
+} as const;
+
+export type IconName = keyof typeof ICONS;
+
+const parsed = new Map<IconName, SVGSVGElement>();
+
+/** A Tabler icon as an inline <svg> that takes the text colour (currentColor). */
+export function icon(name: IconName, size = 16): SVGSVGElement {
+  let svg = parsed.get(name);
+  if (!svg) {
+    const tpl = document.createElement('template');
+    tpl.innerHTML = ICONS[name].trim();
+    svg = tpl.content.firstElementChild as SVGSVGElement;
+    parsed.set(name, svg);
+  }
+  const el = svg.cloneNode(true) as SVGSVGElement;
+  el.setAttribute('width', String(size));
+  el.setAttribute('height', String(size));
+  el.setAttribute('aria-hidden', 'true');
+  el.classList.add('ti');
+  el.dataset.icon = name;
+  return el;
+}
+
+/** Icon followed by a text label, for button contents. */
+export function withIcon(name: IconName, text: string): Array<Node | string> {
+  return [icon(name), text];
+}

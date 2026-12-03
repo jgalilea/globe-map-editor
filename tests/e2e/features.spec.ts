@@ -206,3 +206,15 @@ test('la varita crea una región que sigue los bordes de la imagen', async ({ pa
   await clickMap(page, 0.8, 0.5);
   await expect(page.getByTestId('toast').last()).toContainText('tolerancia');
 });
+
+test('los iconos son de Tabler (SVG), sin emojis', async ({ page }) => {
+  await openApp(page);
+  await page.getByTestId('tool-route').click();
+  await page.locator('summary', { hasText: 'Animación GIF' }).click();
+  const text = await page.locator('#app').innerText();
+  expect(text).not.toMatch(/\p{Extended_Pictographic}/u);
+  for (const id of ['upload', 'random-planet', 'view-flat', 'view-globe', 'tool-select', 'tool-wand', 'undo', 'export-map', 'save-project', 'gif-create', 'fit-view']) {
+    await expect(page.getByTestId(id).locator('svg.ti')).toHaveCount(1);
+  }
+  expect(await page.locator('svg.ti[data-icon="route"]').count()).toBeGreaterThan(0);
+});

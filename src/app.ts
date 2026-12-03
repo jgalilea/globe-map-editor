@@ -2,7 +2,7 @@ import { Editor, type EditorHost, type Tool } from './editor';
 import type { UV } from './geo';
 import { pathLength, polygonArea, uvToLatLon } from './geo';
 import { History } from './history';
-import type { LabelItem, Layer, LayerType, Project, RegionItem, RouteItem } from './model';
+import type { Item, LabelItem, Layer, LayerType, Project, RegionItem, RouteItem } from './model';
 import {
   KIND_FOR_LAYER,
   addItem,
@@ -36,6 +36,7 @@ import type { MapView } from './views/types';
 import { createGlobeGif, renderGlobePng, type GifOptions } from './gif';
 import { gifPlan } from './gif-plan';
 import type { Pixels, WandOptions } from './wand';
+import { icon, withIcon, type IconName } from './icons';
 import { loadState, saveState } from './storage';
 
 const MAX_WORKING_WIDTH = 4096;
@@ -56,14 +57,16 @@ interface Autosave {
 }
 const MAX_EXPORT_WIDTH = 8192;
 
-const TOOLS: Array<{ id: Tool; name: string; key: string; icon: string }> = [
-  { id: 'select', name: 'Seleccionar', key: 'v', icon: '➤' },
-  { id: 'label', name: 'Nombre', key: 't', icon: 'T' },
-  { id: 'route', name: 'Ruta', key: 'r', icon: '〰' },
-  { id: 'region', name: 'Región', key: 'g', icon: '⬠' },
-  { id: 'wand', name: 'Varita', key: 'w', icon: '🪄' },
-  { id: 'measure', name: 'Medir', key: 'm', icon: '📏' },
+const TOOLS: Array<{ id: Tool; name: string; key: string; icon: IconName }> = [
+  { id: 'select', name: 'Seleccionar', key: 'v', icon: 'pointer' },
+  { id: 'label', name: 'Nombre', key: 't', icon: 'typography' },
+  { id: 'route', name: 'Ruta', key: 'r', icon: 'route' },
+  { id: 'region', name: 'Región', key: 'g', icon: 'polygon' },
+  { id: 'wand', name: 'Varita', key: 'w', icon: 'wand' },
+  { id: 'measure', name: 'Medir', key: 'm', icon: 'ruler-measure' },
 ];
+
+const ITEM_ICONS: Record<Item['kind'], IconName> = { label: 'typography', route: 'route', region: 'polygon' };
 
 const HINTS: Record<Tool, string> = {
   select:
@@ -570,7 +573,7 @@ export class App implements EditorHost {
         title: `${t.name} (${t.key.toUpperCase()})`,
         onclick: () => this.editor.setTool(t.id),
         'data-tool': t.id,
-      }, `${t.icon} ${t.name}`),
+      }, ...withIcon(t.icon, t.name)),
     );
     this.els.tools = h('div', { class: 'group' }, ...toolButtons);
 
@@ -600,7 +603,7 @@ export class App implements EditorHost {
         this.syncWandOptions();
         this.scheduleSave();
       },
-    }, '↺');
+    }, icon('restore', 14));
     holes.addEventListener('change', () => {
       wo.fillHoles = holes.checked;
       this.scheduleSave();
@@ -616,21 +619,21 @@ export class App implements EditorHost {
       wandReset,
     );
 
-    this.els.undo = h('button', { class: 'icon', title: 'Deshacer (Ctrl+Z)', testid: 'undo', onclick: () => this.undo() }, '↶');
-    this.els.redo = h('button', { class: 'icon', title: 'Rehacer (Ctrl+Y)', testid: 'redo', onclick: () => this.redo() }, '↷');
-    this.els.btnFlat = h('button', { testid: 'view-flat', onclick: () => this.setView('flat') }, '🗺 Plano');
-    this.els.btnGlobe = h('button', { testid: 'view-globe', onclick: () => this.setView('globe') }, '🌍 Globo');
+    this.els.undo = h('button', { class: 'icon', title: 'Deshacer (Ctrl+Z)', testid: 'undo', onclick: () => this.undo() }, icon('arrow-back-up'));
+    this.els.redo = h('button', { class: 'icon', title: 'Rehacer (Ctrl+Y)', testid: 'redo', onclick: () => this.redo() }, icon('arrow-forward-up'));
+    this.els.btnFlat = h('button', { testid: 'view-flat', onclick: () => this.setView('flat') }, ...withIcon('map', 'Plano'));
+    this.els.btnGlobe = h('button', { testid: 'view-globe', onclick: () => this.setView('globe') }, ...withIcon('world', 'Globo'));
 
     const topbar = h(
       'header',
       { class: 'topbar' },
-      h('div', { class: 'brand' }, '🌍 Globe Map Editor'),
+      h('div', { class: 'brand' }, icon('world', 20), 'Globe Map Editor'),
       projectName,
       h(
         'div',
         { class: 'group' },
-        h('button', { class: 'primary', testid: 'upload', onclick: () => this.confirmReplaceImage() && fileInput.click(), title: 'Subir un mapa equirectangular (proporción 2:1)' }, '⬆ Subir mapa'),
-        h('button', { testid: 'random-planet', title: 'Generar un planeta aleatorio', onclick: () => this.randomPlanet() }, '🎲 Aleatorio'),
+        h('button', { class: 'primary', testid: 'upload', onclick: () => this.confirmReplaceImage() && fileInput.click(), title: 'Subir un mapa equirectangular (proporción 2:1)' }, ...withIcon('upload', 'Subir mapa')),
+        h('button', { testid: 'random-planet', title: 'Generar un planeta aleatorio', onclick: () => this.randomPlanet() }, ...withIcon('dice-5', 'Aleatorio')),
         fileInput,
         projectInput,
       ),
@@ -646,11 +649,11 @@ export class App implements EditorHost {
       h(
         'div',
         { class: 'group' },
-        h('button', { testid: 'export-map', title: 'Descargar el mapa plano con todas las capas visibles', onclick: () => this.exportMapPng() }, '⬇ Mapa PNG'),
-        h('button', { testid: 'export-globe', title: 'Descargar la vista actual del globo', onclick: () => this.exportGlobePng() }, '⬇ Globo PNG'),
-        h('button', { testid: 'new-project', title: 'Empezar un mapa nuevo', onclick: () => this.newProject() }, '✚ Nuevo'),
-        h('button', { testid: 'save-project', title: 'Guardar proyecto (.json)', onclick: () => this.saveProject() }, '💾 Guardar'),
-        h('button', { testid: 'open-project', title: 'Abrir proyecto (.json)', onclick: () => this.confirmReplaceProject() && projectInput.click() }, '📂 Abrir'),
+        h('button', { testid: 'export-map', title: 'Descargar el mapa plano con todas las capas visibles', onclick: () => this.exportMapPng() }, ...withIcon('map-down', 'Mapa PNG')),
+        h('button', { testid: 'export-globe', title: 'Descargar la vista actual del globo', onclick: () => this.exportGlobePng() }, ...withIcon('world-download', 'Globo PNG')),
+        h('button', { testid: 'new-project', title: 'Empezar un mapa nuevo', onclick: () => this.newProject() }, ...withIcon('file-plus', 'Nuevo')),
+        h('button', { testid: 'save-project', title: 'Guardar proyecto (.json)', onclick: () => this.saveProject() }, ...withIcon('device-floppy', 'Guardar')),
+        h('button', { testid: 'open-project', title: 'Abrir proyecto (.json)', onclick: () => this.confirmReplaceProject() && projectInput.click() }, ...withIcon('folder-open', 'Abrir')),
       ),
     );
 
@@ -668,7 +671,7 @@ export class App implements EditorHost {
       flatView,
       globeView,
       this.els.hint,
-      h('div', { class: 'view-buttons' }, this.buildCentreControl(), h('button', { title: 'Encajar / restablecer vista', testid: 'fit-view', onclick: () => this.fitView() }, '⤢')),
+      h('div', { class: 'view-buttons' }, this.buildCentreControl(), h('button', { title: 'Encajar / restablecer vista', testid: 'fit-view', onclick: () => this.fitView(), class: 'icon' }, icon('arrows-maximize'))),
       this.els.status,
       h('div', { class: 'drop-overlay' }, 'Suelta aquí la imagen del mapa o un proyecto .json'),
     );
@@ -746,7 +749,7 @@ export class App implements EditorHost {
     };
     input.addEventListener('input', apply);
     input.addEventListener('change', apply);
-    const reset = h('button', { class: 'icon', title: 'Restablecer centro (0°)', testid: 'centre-reset', onclick: () => this.flat.setLonShift(0) }, '↺');
+    const reset = h('button', { class: 'icon', title: 'Restablecer centro (0°)', testid: 'centre-reset', onclick: () => this.flat.setLonShift(0) }, icon('restore', 14));
     this.els.centreInput = input;
     this.els.centreControl = h(
       'div',
@@ -919,9 +922,9 @@ export class App implements EditorHost {
             layer.opacity = 1;
             this.commit();
           }),
-        }, '↺'),
-        h('button', { class: 'icon', title: 'Subir capa', testid: 'layer-up', onclick: stop(() => moveLayer(this.project, layer.id, 1) && this.commit()) }, '↑'),
-        h('button', { class: 'icon', title: 'Bajar capa', testid: 'layer-down', onclick: stop(() => moveLayer(this.project, layer.id, -1) && this.commit()) }, '↓'),
+        }, icon('restore', 14)),
+        h('button', { class: 'icon', title: 'Subir capa', testid: 'layer-up', onclick: stop(() => moveLayer(this.project, layer.id, 1) && this.commit()) }, icon('arrow-up', 14)),
+        h('button', { class: 'icon', title: 'Bajar capa', testid: 'layer-down', onclick: stop(() => moveLayer(this.project, layer.id, -1) && this.commit()) }, icon('arrow-down', 14)),
         h('button', {
           class: 'icon danger',
           title: 'Eliminar capa',
@@ -934,20 +937,19 @@ export class App implements EditorHost {
             this.commit();
             this.refreshProps();
           }),
-        }, '✕'),
+        }, icon('trash', 14)),
       );
       const items = h('ul', { class: 'items' });
       for (const item of [...layer.items].reverse()) {
         items.append(
           h('li', {
             class: item.id === this.editor.selectedId ? 'selected' : '',
-            text: `${item.kind === 'label' ? 'T' : item.kind === 'route' ? '〰' : '⬠'} ${itemName(item) || '(sin nombre)'}`,
             testid: 'layer-item',
             onclick: () => {
               this.editor.setTool('select');
               this.editor.select(item.id);
             },
-          }),
+          }, icon(ITEM_ICONS[item.kind], 13), itemName(item) || '(sin nombre)'),
         );
       }
       box.append(
@@ -992,7 +994,7 @@ export class App implements EditorHost {
     });
     box.append(
       h('div', { class: 'row' }, h('span', { class: 'muted', text: 'Capa' }), move),
-      h('div', { class: 'row' }, h('button', { class: 'danger', testid: 'delete-item', onclick: () => this.editor.deleteSelected() }, '🗑 Eliminar'), h('button', { onclick: () => this.editor.select(null) }, 'Deseleccionar')),
+      h('div', { class: 'row' }, h('button', { class: 'danger', testid: 'delete-item', onclick: () => this.editor.deleteSelected() }, ...withIcon('trash', 'Eliminar')), h('button', { onclick: () => this.editor.select(null) }, 'Deseleccionar')),
     );
   }
 
@@ -1134,7 +1136,7 @@ export class App implements EditorHost {
     if (!info) {
       box.append(
         h('p', { class: 'muted', text: 'Activa la herramienta «Medir» (M) y haz clic en dos o más puntos del mapa o del globo.' }),
-        h('button', { testid: 'measure-start', onclick: () => this.editor.setTool('measure') }, '📏 Medir'),
+        h('button', { testid: 'measure-start', onclick: () => this.editor.setTool('measure') }, ...withIcon('ruler-measure', 'Medir')),
       );
       return;
     }
@@ -1308,7 +1310,7 @@ export class App implements EditorHost {
         () => undefined,
         { defaults: defaultGlobe, id: 'globe' },
       ),
-      h('div', { class: 'row' }, h('button', { onclick: () => (this.setView('globe'), this.globe?.resetView()) }, 'Restablecer vista'), h('button', { onclick: () => this.exportGlobePng() }, '⬇ Imagen del globo')),
+      h('div', { class: 'row' }, h('button', { onclick: () => (this.setView('globe'), this.globe?.resetView()) }, 'Restablecer vista'), h('button', { onclick: () => this.exportGlobePng() }, ...withIcon('world-download', 'Imagen del globo'))),
     );
   }
 
@@ -1334,14 +1336,14 @@ export class App implements EditorHost {
     const progress = h('progress', { max: 1, value: 0, hidden: true, testid: 'gif-progress' });
     const result = h('div', { testid: 'gif-result' });
     let abort: AbortController | null = null;
-    const go = h('button', { class: 'primary', testid: 'gif-create' }, '🎞 Crear GIF');
+    const go = h('button', { class: 'primary', testid: 'gif-create' }, ...withIcon('movie', 'Crear GIF'));
     go.addEventListener('click', async () => {
       if (abort) {
         abort.abort();
         return;
       }
       abort = new AbortController();
-      go.textContent = '✕ Cancelar';
+      go.replaceChildren(...withIcon('x', 'Cancelar'));
       progress.hidden = false;
       result.replaceChildren();
       try {
@@ -1357,7 +1359,7 @@ export class App implements EditorHost {
           h(
             'div',
             { class: 'row' },
-            h('button', { testid: 'gif-download', onclick: () => download(blob, `${slugify(this.project.name)}-planeta.gif`) }, `⬇ Descargar GIF (${formatNumber(blob.size / 1024 / 1024, 1)} MB)`),
+            h('button', { testid: 'gif-download', onclick: () => download(blob, `${slugify(this.project.name)}-planeta.gif`) }, ...withIcon('download', `Descargar GIF (${formatNumber(blob.size / 1024 / 1024, 1)} MB)`)),
             h('button', {
               class: 'danger',
               testid: 'gif-delete',
@@ -1368,14 +1370,14 @@ export class App implements EditorHost {
                 this.lastGif = null;
                 result.replaceChildren();
               },
-            }, '🗑 Eliminar'),
+            }, ...withIcon('trash', 'Eliminar')),
           ),
         );
       } catch (err) {
         if ((err as Error).name !== 'AbortError') this.toast(`Error al crear el GIF: ${(err as Error).message}`, true);
       } finally {
         abort = null;
-        go.textContent = '🎞 Crear GIF';
+        go.replaceChildren(...withIcon('movie', 'Crear GIF'));
         progress.hidden = true;
       }
     });

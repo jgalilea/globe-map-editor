@@ -41,7 +41,7 @@ npm run test:e2e     # tests end-to-end (Playwright, construye y sirve la app)
 npm run test:all     # typecheck + unitarios + build + e2e
 ```
 
-Tecnologías: TypeScript, Vite, three.js y gifenc.
+Tecnologías: TypeScript, Vite, three.js, gifenc y [Tabler Icons](https://tabler.io/icons) (incluidos en el build, funcionan sin conexión).
 
 ## GitHub Actions
 

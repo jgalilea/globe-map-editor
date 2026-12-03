@@ -1,4 +1,5 @@
 /** Tiny DOM helpers. */
+import { icon } from './icons';
 
 type Child = Node | string | null | undefined | false;
 type Attrs = Record<string, unknown>;
@@ -144,7 +145,7 @@ export function buildForm<T extends object>(
           onInput(f.key, rec[f.key]);
           onCommit(f.key);
         },
-      }, '↺');
+      }, icon('restore', 14));
       row.append(reset);
       const markDefault = () => reset!.classList.toggle('is-default', sameValue(rec[f.key], defaults![f.key]));
       input.addEventListener('input', markDefault);

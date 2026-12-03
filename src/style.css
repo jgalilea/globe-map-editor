@@ -624,3 +624,46 @@ button.reset.is-default {
 .viewport.loading .loading-overlay {
   display: flex;
 }
+
+/* ---------- Tabler icons ---------- */
+
+svg.ti {
+  flex: none;
+  stroke-width: 1.8;
+}
+
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.brand svg.ti {
+  color: var(--accent);
+}
+
+.items li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.items li svg.ti {
+  opacity: 0.75;
+}
+
+button.icon {
+  padding: 3px 5px;
+}
+
+button.danger svg.ti,
+.layer-opts button[data-testid='layer-delete'] {
+  color: var(--danger);
+}
