@@ -34,6 +34,20 @@ describe('procedural planet', () => {
     expect(ratio).toBeLessThan(0.95);
   });
 
+  it('has no white haze at the poles', () => {
+    const w = 128;
+    const h = 64;
+    const px = generatePlanetPixels(w, h, 7);
+    for (const y of [0, h - 1]) {
+      let white = 0;
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        if (px[i] > 225 && px[i + 1] > 225 && px[i + 2] > 225) white++;
+      }
+      expect(white / w).toBeLessThan(0.5);
+    }
+  });
+
   it('noise stays in range', () => {
     for (let i = 0; i < 200; i++) {
       const v = valueNoise3(i * 0.37, i * 0.11, -i * 0.23, 9);

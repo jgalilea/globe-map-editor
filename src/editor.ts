@@ -48,7 +48,7 @@ export class Editor {
   drawing: UV[] = [];
   measure: UV[] = [];
   labelPreset: LabelPreset = 'city';
-  wandOptions: WandOptions = { tolerance: 28, detail: 3, fillHoles: true, maxPoints: 200 };
+  wandOptions: WandOptions = { tolerance: 50, detail: 3, fillHoles: true, maxPoints: 200 };
   hover: { view: MapView; uv: UV | null; x: number; y: number } | null = null;
   private drag: Drag | null = null;
   private down: { x: number; y: number; view: MapView; id: number } | null = null;

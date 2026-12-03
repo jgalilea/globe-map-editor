@@ -555,3 +555,57 @@ input.exact {
 .layer-opts input[type='range'] {
   min-width: 50px;
 }
+
+.centre-control {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(10, 14, 22, 0.82);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 2px 4px 2px 8px;
+}
+
+.centre-control[hidden] {
+  display: none;
+}
+
+.field {
+  grid-template-columns: 105px 1fr auto auto;
+}
+
+.field-text,
+.field-textarea {
+  grid-template-columns: 105px 1fr;
+}
+
+.field-select,
+.field-number,
+.field-color {
+  grid-template-columns: 105px 1fr auto;
+}
+
+.field-color input[type='color'] {
+  justify-self: start;
+}
+
+.field-checkbox {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+button.reset {
+  min-width: 22px;
+  padding: 1px 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+button.reset.is-default {
+  visibility: hidden;
+}
+
+button.reset-all {
+  color: var(--muted);
+}

@@ -17,7 +17,14 @@ export class FlatView implements MapView {
   private navEnabled = true;
   private active = true;
   private frame = 0;
-  private drag: { x: number; y: number; ox: number; oy: number; id: number } | null = null;
+  /**
+   * Horizontal rotation of the map, in map widths [0, 1): the longitude shown at the left
+   * edge. Lets you put the antimeridian in the middle and draw straight across it.
+   */
+  lonShift = 0;
+  /** Called when `lonShift` changes. */
+  onShiftChange: (() => void) | null = null;
+  private drag: { x: number; y: number; ox: number; oy: number; shift: number; id: number } | null = null;
 
   constructor(
     container: HTMLElement,
@@ -100,7 +107,7 @@ export class FlatView implements MapView {
 
   private onDown(e: PointerEvent): void {
     if (!this.navEnabled || e.button !== 0) return;
-    this.drag = { x: e.clientX, y: e.clientY, ox: this.ox, oy: this.oy, id: e.pointerId };
+    this.drag = { x: e.clientX, y: e.clientY, ox: this.ox, oy: this.oy, shift: this.lonShift, id: e.pointerId };
   }
 
   private onMove(e: PointerEvent): void {
@@ -111,7 +118,11 @@ export class FlatView implements MapView {
     }
     this.ox = this.drag.ox + (e.clientX - this.drag.x);
     this.oy = this.drag.oy + (e.clientY - this.drag.y);
-    if (this.mapW <= this.width) this.ox = this.drag.ox;
+    if (this.mapW <= this.width) {
+      // Whole map visible: dragging sideways rotates the map around the planet instead.
+      this.ox = this.drag.ox;
+      this.setLonShift(this.drag.shift - (e.clientX - this.drag.x) / this.mapW);
+    }
     const period = this.mapW;
     if (this.mapW > this.width) this.ox = ((this.ox % period) + period) % period - period;
     const mapH = this.mapW / 2;
@@ -124,20 +135,37 @@ export class FlatView implements MapView {
     if (this.drag && e.pointerId === this.drag.id) this.drag = null;
   }
 
+  setLonShift(shift: number): void {
+    const s = ((shift % 1) + 1) % 1;
+    const norm = Math.abs(s - 1) < 1e-9 ? 0 : s;
+    if (norm === this.lonShift) return;
+    this.lonShift = norm;
+    this.requestRender();
+    this.onShiftChange?.();
+  }
+
+  /** Longitude (degrees, -180…180] at the centre of the flat map. */
+  get centreLon(): number {
+    let lon = this.lonShift * 360;
+    if (lon > 180) lon -= 360;
+    return lon;
+  }
+
   screenToUV(x: number, y: number): UV | null {
-    const u = (x - this.ox) / this.mapW;
+    const t = (x - this.ox) / this.mapW;
     const v = (y - this.oy) / (this.mapW / 2);
     if (v < 0 || v > 1) return null;
-    if (this.mapW <= this.width && (u < 0 || u > 1)) return null;
-    return { u, v };
+    if (this.fitsWidth() && (t < 0 || t > 1)) return null;
+    return { u: t + this.lonShift, v };
   }
 
   uvToScreen(p: UV, refU?: number, copy = 0): XY | null {
     const ref = refU ?? p.u;
-    // Copy of the map whose position of `ref` is closest to the screen centre.
-    const cx = this.width / 2;
-    const k = this.fitsWidth() ? 0 : Math.round((cx - (this.ox + ref * this.mapW)) / this.mapW);
-    return { x: this.ox + (p.u + k + copy) * this.mapW, y: this.oy + p.v * (this.mapW / 2) };
+    // Copy of the map (whole turns) that puts `ref` on the visible map / nearest the centre.
+    const k = this.fitsWidth()
+      ? -Math.floor(ref - this.lonShift)
+      : Math.round((this.width / 2 - (this.ox + (ref - this.lonShift) * this.mapW)) / this.mapW);
+    return { x: this.ox + (p.u - this.lonShift + k + copy) * this.mapW, y: this.oy + p.v * (this.mapW / 2) };
   }
 
   /** True when the whole map width is visible (no tiling). */
@@ -184,9 +212,18 @@ export class FlatView implements MapView {
     const comp = this.getComposite();
     const mapH = this.mapW / 2;
     ctx.imageSmoothingQuality = 'high';
-    if (this.mapW <= this.width) ctx.drawImage(comp, this.ox, this.oy, this.mapW, mapH);
-    else {
-      for (let x = this.ox; x < this.width; x += this.mapW) ctx.drawImage(comp, x, this.oy, this.mapW, mapH);
+    const base = this.ox - this.lonShift * this.mapW;
+    if (this.fitsWidth()) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(this.ox, this.oy, this.mapW, mapH);
+      ctx.clip();
+      ctx.drawImage(comp, base, this.oy, this.mapW, mapH);
+      if (this.lonShift > 0) ctx.drawImage(comp, base + this.mapW, this.oy, this.mapW, mapH);
+      ctx.restore();
+    } else {
+      const start = ((base % this.mapW) + this.mapW) % this.mapW - this.mapW;
+      for (let x = start; x < this.width; x += this.mapW) ctx.drawImage(comp, x, this.oy, this.mapW, mapH);
     }
     ctx.save();
     if (this.fitsWidth()) {

@@ -24,6 +24,8 @@ export interface LabelItem {
   spacing: number;
   rotation: number;
   marker: Marker;
+  /** Style the label was created with; its defaults are what "restore" goes back to. */
+  preset: LabelPreset;
 }
 
 export interface RouteItem {
@@ -195,6 +197,7 @@ export function newLabel(u: number, v: number, text = 'Nuevo nombre', preset: La
     spacing: 0,
     rotation: 0,
     marker: 'none',
+    preset,
     ...LABEL_PRESETS[preset].props,
   };
 }
@@ -341,6 +344,7 @@ function parsePoints(x: unknown): UV[] {
 }
 
 const DASHES = ['solid', 'dashed', 'dotted'] as const;
+const PRESETS = ['continent', 'region', 'city', 'capital', 'sea'] as const;
 const MARKERS = ['none', 'dot', 'star', 'square', 'castle'] as const;
 
 function parseItem(raw: unknown): Item | null {
@@ -364,6 +368,7 @@ function parseItem(raw: unknown): Item | null {
       spacing: num(raw.spacing, d.spacing),
       rotation: num(raw.rotation, 0),
       marker: oneOf(raw.marker, MARKERS, d.marker),
+      preset: oneOf(raw.preset, PRESETS, 'city'),
     };
   }
   if (raw.kind === 'route') {

@@ -371,11 +371,13 @@ test.describe('exportación', () => {
     expect(dl.suggestedFilename()).toBe('aetheria.globe.json');
     const json = await readFile((await dl.path())!, 'utf8');
 
-    await page.reload();
-    await page.waitForFunction(() => !!(window as any).__app);
+    // Start a new map (the current one is autosaved, so reloading would bring it back).
+    page.once('dialog', (d) => d.accept());
+    await page.getByTestId('new-project').click();
+    await expect(page.getByTestId('project-name')).toHaveValue('Mi mundo');
     expect(await appState<number>(page, 'app.project.layers[3].items.length')).toBe(0);
     await page.getByTestId('project-input').setInputFiles({ name: 'aetheria.globe.json', mimeType: 'application/json', buffer: Buffer.from(json) });
-    await expect(page.getByTestId('toast')).toContainText('Proyecto cargado');
+    await expect(page.getByTestId('toast').last()).toContainText('Proyecto cargado');
     await expect(page.getByTestId('project-name')).toHaveValue('Aetheria');
     expect(await appState<string>(page, 'app.project.layers[3].items[0].text')).toBe('Puerto Niebla');
     expect(await appState<number>(page, 'app.project.layers[2].items[0].points.length')).toBe(3);

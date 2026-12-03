@@ -79,7 +79,6 @@ export function generatePlanetPixels(width: number, height: number, seed: number
     const theta = ((y + 0.5) / height) * Math.PI;
     const sinT = Math.sin(theta);
     const cosT = Math.cos(theta);
-    const polar = Math.abs(cosT);
     for (let x = 0; x < width; x++) {
       const phi = ((x + 0.5) / width) * 2 * Math.PI;
       const px = -Math.cos(phi) * sinT;
@@ -89,14 +88,7 @@ export function generatePlanetPixels(width: number, height: number, seed: number
       const w = fbm(px * 1.5 + 11, py * 1.5, pz * 1.5, seed + 99, 3) - 0.5;
       let h = fbm(px * scale + w, py * scale + w, pz * scale - w, seed);
       h = (h - 0.5) * 1.6 + 0.5;
-      let [r, g, b] = ramp(Math.max(0, Math.min(1, h)));
-      // Ice caps.
-      if (polar > 0.9) {
-        const t = Math.min(1, (polar - 0.9) / 0.06);
-        r += (236 - r) * t;
-        g += (244 - g) * t;
-        b += (250 - b) * t;
-      }
+      const [r, g, b] = ramp(Math.max(0, Math.min(1, h)));
       const i = (y * width + x) * 4;
       data[i] = r;
       data[i + 1] = g;

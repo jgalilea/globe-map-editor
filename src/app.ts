@@ -10,6 +10,9 @@ import {
   LAYER_TYPE_NAMES,
   createLayer,
   createProject,
+  defaultSettings,
+  newLabel,
+  newRegion,
   findItem,
   findLayer,
   itemName,
@@ -18,6 +21,7 @@ import {
   newRoute,
   parseProject,
   parseProjectFile,
+  type ProjectFile,
   removeLayer,
   serializeProjectFile,
   type LabelPreset,
@@ -31,9 +35,25 @@ import { GlobeView, defaultGlobeSettings as defaultGlobe, type GlobeSettings } f
 import type { MapView } from './views/types';
 import { createGlobeGif, renderGlobePng, type GifOptions } from './gif';
 import { gifPlan } from './gif-plan';
-import type { Pixels } from './wand';
+import type { Pixels, WandOptions } from './wand';
+import { clearState, loadState, saveState } from './storage';
 
 const MAX_WORKING_WIDTH = 4096;
+const STATE_KEY = 'autosave';
+const DEFAULT_WAND: WandOptions = { tolerance: 50, detail: 3, fillHoles: true, maxPoints: 200 };
+const DEFAULT_GIF: GifOptions = { size: 400, fps: 20, speed: 30, tilt: 23.5, elevation: 15 };
+const IMAGE_KEY = 'autosave-image';
+
+interface Autosave {
+  version: 1;
+  project: string;
+  globe: GlobeSettings;
+  gif: GifOptions;
+  wand: WandOptions;
+  lonShift: number;
+  view: 'flat' | 'globe';
+  savedAt: number;
+}
 const MAX_EXPORT_WIDTH = 8192;
 
 const TOOLS: Array<{ id: Tool; name: string; key: string; icon: string }> = [
@@ -47,7 +67,7 @@ const TOOLS: Array<{ id: Tool; name: string; key: string; icon: string }> = [
 
 const HINTS: Record<Tool, string> = {
   select:
-    'Clic para seleccionar. Arrastra los puntos para editar y los puntos intermedios ◦ para añadir giros. Alt+clic borra un punto. Arrastra el fondo para mover la vista.',
+    'Clic para seleccionar. Arrastra los puntos para editar y los puntos intermedios ◦ para añadir giros. Alt+clic borra un punto. Arrastra el fondo para mover la vista (en el plano, hacia los lados cambia el centro del mapa).',
   label: 'Clic en el mapa para colocar un nombre (elige el tipo arriba). Luego escribe el texto en el panel de propiedades.',
   route: 'Clic para añadir puntos. Doble clic, Intro o clic derecho para terminar. Esc cancela.',
   region: 'Clic para añadir vértices. Clic en el primer punto, doble clic o Intro para cerrar. Esc cancela.',
@@ -69,7 +89,7 @@ export class App implements EditorHost {
   flat!: FlatView;
   globe: GlobeView | null = null;
   view: 'flat' | 'globe' = 'flat';
-  gifOptions: GifOptions = { size: 400, fps: 20, speed: 30, tilt: 23.5, elevation: 15 };
+  gifOptions: GifOptions = { ...DEFAULT_GIF };
   lastGif: Blob | null = null;
   private renderQueued = 0;
   private els: Record<string, HTMLElement> = {};
@@ -131,6 +151,7 @@ export class App implements EditorHost {
     }
     this.renderCompositeNow();
     this.history.push(this.snapshot());
+    this.scheduleSave();
     this.refreshLayers();
     this.refreshInfo();
     this.refreshToolbar();
@@ -184,12 +205,18 @@ export class App implements EditorHost {
 
   undo(): void {
     const s = this.history.undo();
-    if (s) this.restore(s);
+    if (s) {
+      this.restore(s);
+      this.scheduleSave();
+    }
   }
 
   redo(): void {
     const s = this.history.redo();
-    if (s) this.restore(s);
+    if (s) {
+      this.restore(s);
+      this.scheduleSave();
+    }
   }
 
   activeView(): MapView {
@@ -273,7 +300,12 @@ export class App implements EditorHost {
   }
 
   async openProjectText(text: string): Promise<void> {
-    const file = parseProjectFile(text);
+    await this.applyProjectFile(parseProjectFile(text));
+    this.scheduleSave(true);
+    this.toast('Proyecto cargado.');
+  }
+
+  private async applyProjectFile(file: ProjectFile): Promise<void> {
     if (file.image) await this.loadImageUrl(file.image, false);
     else this.generatePlanet(file.seed ?? 7, false);
     this.project = file.project;
@@ -282,7 +314,98 @@ export class App implements EditorHost {
     this.history.reset(this.snapshot());
     this.renderCompositeNow();
     this.refreshAll();
-    this.toast('Proyecto cargado.');
+  }
+
+  // ---------------------------------------------------------------- autosave
+
+  private saveTimer = 0;
+  private imageDirty = true;
+  private saveWarned = false;
+  /** Resolves when the pending autosave has been written (used by tests). */
+  saved: Promise<void> = Promise.resolve();
+
+  /** Saves the work in the browser shortly after a change. `image` also saves the map image. */
+  scheduleSave(image = false): void {
+    if (image) this.imageDirty = true;
+    clearTimeout(this.saveTimer);
+    this.saveTimer = window.setTimeout(() => (this.saved = this.saveNow()), 300);
+  }
+
+  async saveNow(): Promise<void> {
+    clearTimeout(this.saveTimer);
+    const state: Autosave = {
+      version: 1,
+      project: this.snapshot(),
+      globe: this.globe?.settings ?? this.pendingGlobe ?? defaultGlobe(),
+      gif: { ...this.gifOptions },
+      wand: { ...this.editor.wandOptions },
+      lonShift: this.flat.lonShift,
+      view: this.view,
+      savedAt: Date.now(),
+    };
+    try {
+      if (this.imageDirty) {
+        await saveState(IMAGE_KEY, { image: this.baseImageDataUrl, seed: this.seed });
+        this.imageDirty = false;
+      }
+      await saveState(STATE_KEY, state);
+    } catch (err) {
+      if (!this.saveWarned) {
+        this.saveWarned = true;
+        this.toast(`No se pudo guardar automáticamente en el navegador (${(err as Error).message}). Usa «Guardar» para no perder el trabajo.`, true);
+      }
+    }
+  }
+
+  /** Restores the last session saved in this browser. Returns true if there was one. */
+  async restoreAutosave(): Promise<boolean> {
+    let state: Autosave | undefined;
+    let image: { image: string | null; seed: number | null } | undefined;
+    try {
+      [state, image] = await Promise.all([loadState<Autosave>(STATE_KEY), loadState<{ image: string | null; seed: number | null }>(IMAGE_KEY)]);
+    } catch {
+      return false;
+    }
+    if (!state || !image) return false;
+    try {
+      await this.applyProjectFile({ app: 'globe-map-editor', project: parseProject(state.project), image: image.image, seed: image.seed });
+    } catch {
+      return false;
+    }
+    this.imageDirty = false;
+    Object.assign(this.gifOptions, state.gif ?? {});
+    Object.assign(this.editor.wandOptions, state.wand ?? {});
+    this.syncWandOptions();
+    this.syncCentreControl();
+    this.pendingGlobe = { ...defaultGlobe(), ...(state.globe ?? {}) };
+    this.globe?.applySettings(this.pendingGlobe);
+    this.flat.setLonShift(state.lonShift ?? 0);
+    this.refreshAll();
+    if (state.view === 'globe') this.setView('globe');
+    return true;
+  }
+
+  /** Starts over with an empty project and a generated planet. */
+  async newProject(): Promise<void> {
+    if (!confirm('¿Empezar un mapa nuevo? Se borrará el trabajo actual de este navegador (guárdalo antes con «Guardar» si lo quieres conservar).')) return;
+    try {
+      await Promise.all([clearState(STATE_KEY), clearState(IMAGE_KEY)]);
+    } catch {
+      /* nothing saved */
+    }
+    this.project = createProject();
+    this.editor.selectedId = null;
+    this.editor.drawing = [];
+    this.editor.measure = [];
+    this.activeLayerId = this.project.layers[this.project.layers.length - 1].id;
+    this.generatePlanet(7);
+    this.flat.setLonShift(0);
+    this.flat.fit();
+    this.history.reset(this.snapshot());
+    this.renderCompositeNow();
+    this.refreshAll();
+    this.scheduleSave(true);
+    this.toast('Nuevo mapa.');
   }
 
   generatePlanet(seed: number, reset = true): void {
@@ -292,7 +415,10 @@ export class App implements EditorHost {
     this.baseImageDataUrl = null;
     this.seed = seed;
     this.resizeComposite();
-    if (reset) this.renderCompositeNow();
+    if (reset) {
+      this.renderCompositeNow();
+      this.scheduleSave(true);
+    }
   }
 
   loadImageUrl(url: string, notify = true): Promise<void> {
@@ -306,6 +432,7 @@ export class App implements EditorHost {
         this.resizeComposite();
         this.renderCompositeNow();
         this.flat.fit();
+        if (notify) this.scheduleSave(true);
         const ratio = img.naturalWidth / img.naturalHeight;
         if (notify) {
           if (Math.abs(ratio - 2) > 0.05) {
@@ -365,7 +492,9 @@ export class App implements EditorHost {
     this.flat.setActive(view === 'flat');
     this.globe?.setActive(view === 'globe');
     this.root.dataset.view = view;
+    this.els.centreControl.hidden = view !== 'flat';
     this.refreshToolbar();
+    this.scheduleSave();
   }
 
   setActiveLayer(id: string): void {
@@ -433,11 +562,25 @@ export class App implements EditorHost {
       input.addEventListener('input', () => {
         const v = Number(input.value);
         if (input.value !== '' && Number.isFinite(v)) set(Math.min(max, Math.max(min, v)));
+        this.scheduleSave();
       });
       return input;
     };
     const holes = h('input', { type: 'checkbox', checked: wo.fillHoles, testid: 'wand-holes' });
-    holes.addEventListener('change', () => (wo.fillHoles = holes.checked));
+    const wandReset = h('button', {
+      class: 'icon reset',
+      title: `Restablecer valores predeterminados (tolerancia ${DEFAULT_WAND.tolerance}, simplificar ${DEFAULT_WAND.detail})`,
+      testid: 'wand-reset',
+      onclick: () => {
+        Object.assign(wo, DEFAULT_WAND);
+        this.syncWandOptions();
+        this.scheduleSave();
+      },
+    }, '↺');
+    holes.addEventListener('change', () => {
+      wo.fillHoles = holes.checked;
+      this.scheduleSave();
+    });
     this.els.wandOptions = h(
       'div',
       { class: 'group wand-options', testid: 'wand-options' },
@@ -446,6 +589,7 @@ export class App implements EditorHost {
       h('label', { class: 'muted small', title: 'Simplificación del contorno en píxeles: más alto = menos vértices' }, 'Simplificar '),
       num(wo.detail, 0.5, 20, 0.5, 'wand-detail', 'Simplificación (px)', (v) => (wo.detail = v)),
       h('label', { class: 'muted small', title: 'Ignorar lagos, textos y huecos dentro de la zona' }, holes, ' Rellenar huecos'),
+      wandReset,
     );
 
     this.els.undo = h('button', { class: 'icon', title: 'Deshacer (Ctrl+Z)', testid: 'undo', onclick: () => this.undo() }, '↶');
@@ -480,6 +624,7 @@ export class App implements EditorHost {
         { class: 'group' },
         h('button', { testid: 'export-map', title: 'Descargar el mapa plano con todas las capas visibles', onclick: () => this.exportMapPng() }, '⬇ Mapa PNG'),
         h('button', { testid: 'export-globe', title: 'Descargar la vista actual del globo', onclick: () => this.exportGlobePng() }, '⬇ Globo PNG'),
+        h('button', { testid: 'new-project', title: 'Empezar un mapa nuevo', onclick: () => this.newProject() }, '✚ Nuevo'),
         h('button', { testid: 'save-project', title: 'Guardar proyecto (.json)', onclick: () => this.saveProject() }, '💾 Guardar'),
         h('button', { testid: 'open-project', title: 'Abrir proyecto (.json)', onclick: () => projectInput.click() }, '📂 Abrir'),
       ),
@@ -498,7 +643,7 @@ export class App implements EditorHost {
       flatView,
       globeView,
       this.els.hint,
-      h('div', { class: 'view-buttons' }, h('button', { title: 'Encajar / restablecer vista', testid: 'fit-view', onclick: () => this.fitView() }, '⤢')),
+      h('div', { class: 'view-buttons' }, this.buildCentreControl(), h('button', { title: 'Encajar / restablecer vista', testid: 'fit-view', onclick: () => this.fitView() }, '⤢')),
       this.els.status,
       h('div', { class: 'drop-overlay' }, 'Suelta aquí la imagen del mapa o un proyecto .json'),
     );
@@ -544,11 +689,52 @@ export class App implements EditorHost {
     this.root.append(topbar, h('main', {}, left, viewport, right));
 
     this.flat = new FlatView(flatView, () => this.composite, () => this.project, (ctx, view) => this.editor.drawOverlay(ctx, view));
+    this.flat.onShiftChange = () => {
+      this.syncCentreControl();
+      this.scheduleSave();
+    };
     this.editor.attach(this.flat);
     this.flat.setActive(true);
     this.root.dataset.view = 'flat';
 
     window.addEventListener('keydown', (e) => this.onKey(e));
+  }
+
+  private syncWandOptions(): void {
+    const wo = this.editor.wandOptions;
+    const q = (id: string) => this.root.querySelector<HTMLInputElement>(`[data-testid="${id}"]`);
+    q('wand-tolerance')!.value = String(wo.tolerance);
+    q('wand-detail')!.value = String(wo.detail);
+    q('wand-holes')!.checked = wo.fillHoles;
+  }
+
+  /** "Centro" box: longitude at the centre of the flat map (drag the map sideways too). */
+  private buildCentreControl(): HTMLElement {
+    const input = h('input', { type: 'number', min: -180, max: 180, step: 5, value: '0', class: 'exact', testid: 'centre-lon', title: 'Longitud en el centro del mapa plano' });
+    const apply = () => {
+      const v = Number(input.value);
+      if (input.value === '' || !Number.isFinite(v)) return;
+      this.flat.setLonShift(v / 360);
+    };
+    input.addEventListener('input', apply);
+    input.addEventListener('change', apply);
+    const reset = h('button', { class: 'icon', title: 'Restablecer centro (0°)', testid: 'centre-reset', onclick: () => this.flat.setLonShift(0) }, '↺');
+    this.els.centreInput = input;
+    this.els.centreControl = h(
+      'div',
+      { class: 'centre-control', title: 'Cambia el meridiano central para dibujar rutas que crucen el borde del mapa. También puedes arrastrar el mapa hacia los lados.' },
+      h('span', { class: 'small muted', text: 'Centro' }),
+      input,
+      h('span', { class: 'small muted', text: '°' }),
+      reset,
+    );
+    return this.els.centreControl;
+  }
+
+  private syncCentreControl(): void {
+    const input = this.els.centreInput as HTMLInputElement | undefined;
+    if (!input || document.activeElement === input) return;
+    input.value = String(Math.round(this.flat.centreLon * 10) / 10);
   }
 
   private fitView(): void {
@@ -679,6 +865,15 @@ export class App implements EditorHost {
         opacity,
         opacityBox,
         h('span', { class: 'muted small', text: '%' }),
+        h('button', {
+          class: `icon reset${layer.opacity === 1 ? ' is-default' : ''}`,
+          title: 'Restablecer opacidad (100 %)',
+          testid: 'layer-opacity-reset',
+          onclick: stop(() => {
+            layer.opacity = 1;
+            this.commit();
+          }),
+        }, '↺'),
         h('button', { class: 'icon', title: 'Subir capa', testid: 'layer-up', onclick: stop(() => moveLayer(this.project, layer.id, 1) && this.commit()) }, '↑'),
         h('button', { class: 'icon', title: 'Bajar capa', testid: 'layer-down', onclick: stop(() => moveLayer(this.project, layer.id, -1) && this.commit()) }, '↓'),
         h('button', {
@@ -735,7 +930,7 @@ export class App implements EditorHost {
     const live = () => this.changed();
     if (item.kind === 'label') box.append(this.labelForm(item, live));
     else if (item.kind === 'route') box.append(this.routeForm(item, live));
-    else box.append(this.regionForm(item, live));
+    else box.append(this.regionForm(item, live, /contin/i.test(layer.name)));
     this.els.itemInfo = h('div', { class: 'info', testid: 'item-info' });
     box.append(this.els.itemInfo);
     this.refreshInfo();
@@ -800,15 +995,15 @@ export class App implements EditorHost {
         h('button', {
           class: 'small',
           onclick: () => {
-            Object.assign(item, p.props);
+            Object.assign(item, p.props, { preset: id as LabelPreset });
             this.commit();
             this.refreshProps();
           },
         }, p.name),
       );
-      void id;
     }
-    wrap.append(buildForm(item, fields, live, this.itemFormCommit), h('div', { class: 'row muted small', text: 'Estilos rápidos:' }), presets);
+    const { text: _text, ...defaults } = newLabel(0, 0, '', item.preset);
+    wrap.append(buildForm(item, fields, live, this.itemFormCommit, { defaults, id: 'label' }), h('div', { class: 'row muted small', text: 'Estilos rápidos:' }), presets);
     return wrap;
   }
 
@@ -841,10 +1036,11 @@ export class App implements EditorHost {
         this.commit();
         if (key === 'mode' || key === 'kmPerDay') this.refreshProps();
       },
+      { defaults: () => newRoute([]), id: 'route' },
     );
   }
 
-  private regionForm(item: RegionItem, live: () => void): HTMLElement {
+  private regionForm(item: RegionItem, live: () => void, continent: boolean): HTMLElement {
     const fields: FieldDef<RegionItem>[] = [
       { key: 'name', label: 'Nombre', type: 'text', testid: 'region-name' },
       { key: 'showName', label: 'Mostrar nombre', type: 'checkbox' },
@@ -858,7 +1054,7 @@ export class App implements EditorHost {
       { key: 'labelSize', label: 'Tamaño texto', type: 'range', min: 8, max: 120, step: 1 },
       { key: 'labelColor', label: 'Color texto', type: 'color' },
     ];
-    return buildForm(item, fields, live, this.itemFormCommit);
+    return buildForm(item, fields, live, this.itemFormCommit, { defaults: () => newRegion([], '', continent), id: 'region' });
   }
 
   /** Live numbers (distance, duration, area) of the selected item. */
@@ -1025,8 +1221,10 @@ export class App implements EditorHost {
         (key) => {
           this.commit();
           this.refreshMeasure();
-          if (key === 'unit' || key === 'showScale') this.refreshScale();
+          this.refreshProps();
+          if (key === 'unit' || key === 'showScale' || key === 'scaleNote') this.refreshScale();
         },
+        { defaults: defaultSettings, id: 'scale' },
       ),
       h('div', { class: 'row muted small', text: 'Tamaños de referencia:' }),
       presets,
@@ -1059,8 +1257,10 @@ export class App implements EditorHost {
         () => {
           if (this.globe) this.globe.applySettings(settings);
           else this.pendingGlobe = settings;
+          this.scheduleSave();
         },
         () => undefined,
+        { defaults: defaultGlobe, id: 'globe' },
       ),
       h('div', { class: 'row' }, h('button', { onclick: () => (this.setView('globe'), this.globe?.resetView()) }, 'Restablecer vista'), h('button', { onclick: () => this.exportGlobePng() }, '⬇ Imagen del globo')),
     );
@@ -1136,7 +1336,8 @@ export class App implements EditorHost {
       buildForm(o, fields, (key, v) => {
         if (key === 'size') o.size = Number(v);
         updatePlan();
-      }, () => undefined),
+        this.scheduleSave();
+      }, () => undefined, { defaults: DEFAULT_GIF, id: 'gif' }),
       plan,
       h('div', { class: 'row' }, go),
       progress,

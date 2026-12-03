@@ -43,9 +43,14 @@ export function buildForm<T extends object>(
   fields: FieldDef<T>[],
   onInput: (key: keyof T & string, value: unknown) => void,
   onCommit: (key: keyof T & string) => void,
+  opts: FormOptions<T> = {},
 ): HTMLElement {
   const form = h('div', { class: 'form' });
   const rec = obj as Record<string, unknown>;
+  const defaults = (typeof opts.defaults === 'function' ? opts.defaults() : opts.defaults) as Record<string, unknown> | undefined;
+  /** Per-field refresh from `obj` (after a reset). */
+  const syncs: Array<() => void> = [];
+  const resettable: Array<keyof T & string> = [];
   for (const f of fields) {
     const id = `f-${f.testid ?? f.key}-${Math.random().toString(36).slice(2, 7)}`;
     let input: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
@@ -117,9 +122,77 @@ export function buildForm<T extends object>(
     const row = h('div', { class: `field field-${f.type}` });
     if (f.type === 'checkbox') row.append(h('label', { for: id }, input, h('span', { text: f.label })));
     else row.append(h('label', { for: id, text: f.label }), input, ...(readout ? [readout] : []));
+
+    // "↺" restores the default value of this field (hidden while it already has it).
+    const hasDefault = !!defaults && f.key in defaults && f.type !== 'text' && f.type !== 'textarea';
+    let reset: HTMLButtonElement | null = null;
+    const sync = () => {
+      const v = rec[f.key];
+      if (input instanceof HTMLInputElement && input.type === 'checkbox') input.checked = !!v;
+      else input.value = String(v ?? '');
+      if (exact) exact.value = String(v ?? '');
+      if (reset) reset.classList.toggle('is-default', sameValue(v, defaults![f.key]));
+    };
+    if (hasDefault) {
+      resettable.push(f.key);
+      reset = h('button', {
+        class: 'icon reset',
+        type: 'button',
+        title: `Restablecer valor predeterminado (${formatDefault(defaults![f.key], f)})`,
+        testid: `${f.testid ?? f.key}-reset`,
+        onclick: () => {
+          rec[f.key] = defaults![f.key];
+          sync();
+          onInput(f.key, rec[f.key]);
+          onCommit(f.key);
+        },
+      }, '↺');
+      row.append(reset);
+      const markDefault = () => reset!.classList.toggle('is-default', sameValue(rec[f.key], defaults![f.key]));
+      input.addEventListener('input', markDefault);
+      input.addEventListener('change', markDefault);
+      exact?.addEventListener('input', markDefault);
+      markDefault();
+    }
+    syncs.push(sync);
     form.append(row);
   }
+  if (defaults && resettable.length > 1) {
+    form.append(
+      h('div', { class: 'row' }, h('button', {
+        type: 'button',
+        class: 'small reset-all',
+        testid: `${opts.id ?? 'form'}-reset-all`,
+        onclick: () => {
+          for (const key of resettable) {
+            rec[key] = defaults[key];
+            onInput(key, rec[key]);
+          }
+          syncs.forEach((fn) => fn());
+          onCommit(resettable[resettable.length - 1]);
+        },
+      }, '↺ Restablecer valores predeterminados')),
+    );
+  }
   return form;
+}
+
+export interface FormOptions<T> {
+  /** Default values; fields listed here get a "restore default" button. */
+  defaults?: Partial<T> | (() => Partial<T>);
+  /** Prefix for the "reset all" button's test id. */
+  id?: string;
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+  if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) < 1e-9;
+  return String(a).toLowerCase() === String(b).toLowerCase();
+}
+
+function formatDefault<T>(v: unknown, f: FieldDef<T>): string {
+  if (typeof v === 'boolean') return v ? 'activado' : 'desactivado';
+  if (f.type === 'select') return f.options?.find(([value]) => value === String(v))?.[1] ?? String(v);
+  return `${String(v)}${f.unit && f.unit.length <= 4 ? ' ' + f.unit : ''}`;
 }
 
 export function download(blobOrUrl: Blob | string, filename: string): void {
