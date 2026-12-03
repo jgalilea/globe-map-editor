@@ -1046,7 +1046,7 @@ export class App implements EditorHost {
       { key: 'showName', label: 'Mostrar nombre', type: 'checkbox' },
       { key: 'showArea', label: 'Mostrar superficie', type: 'checkbox', testid: 'region-show-area' },
       { key: 'fill', label: 'Relleno', type: 'color' },
-      { key: 'fillOpacity', label: 'Opacidad relleno', type: 'range', min: 0, max: 1, step: 0.05, testid: 'region-fill-opacity', unit: '0–1' },
+      { key: 'fillOpacity', label: 'Opacidad relleno', type: 'range', min: 0, max: 1, step: 0.05, testid: 'region-fill-opacity', title: 'Opacidad del relleno: 0 = transparente, 1 = opaco' },
       { key: 'stroke', label: 'Borde', type: 'color' },
       { key: 'strokeWidth', label: 'Grosor borde', type: 'range', min: 0, max: 14, step: 0.5 },
       { key: 'dash', label: 'Trazo', type: 'select', options: [['solid', 'Continuo'], ['dashed', 'Discontinuo'], ['dotted', 'Punteado']] },
@@ -1170,7 +1170,7 @@ export class App implements EditorHost {
           options: [['bottom-left', 'Abajo izquierda'], ['bottom-right', 'Abajo derecha'], ['top-left', 'Arriba izquierda'], ['top-right', 'Arriba derecha']],
           testid: 'scale-position',
         },
-        { key: 'scaleSize', label: 'Tamaño', type: 'range', min: 0.3, max: 4, step: 0.1, unit: '×', testid: 'scale-size' },
+        { key: 'scaleSize', label: 'Tamaño', type: 'range', min: 0.3, max: 4, step: 0.1, testid: 'scale-size', title: 'Tamaño de la barra de escala (1 = normal)' },
         { key: 'scaleSegments', label: 'Divisiones', type: 'range', min: 1, max: 10, step: 1, testid: 'scale-segments' },
         { key: 'scaleColor', label: 'Color', type: 'color', testid: 'scale-color' },
       );
