@@ -1,55 +1,210 @@
-# 🌍 Globe Map Editor
+<div align="center">
+  <img src="public/icon.svg" alt="Globe Map Editor logo" width="96">
+  <h1>Globe Map Editor</h1>
+  <p><strong>Turn a flat fantasy or sci-fi map into a 3D planet, then label it, chart routes and measure it, all in your browser.</strong></p>
+  <p>
+    <a href="https://github.com/jgalilea/globe-map-editor/actions/workflows/ci.yml"><img alt="CI and deploy" src="https://github.com/jgalilea/globe-map-editor/actions/workflows/ci.yml/badge.svg"></a>
+    <img alt="Works offline" src="https://img.shields.io/badge/works-offline-2ea44f">
+    <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
+    <img alt="Languages: English and Spanish" src="https://img.shields.io/badge/UI-English%20%7C%20Espa%C3%B1ol-4aa3ff">
+  </p>
+  <p><a href="https://jgalilea.github.io/globe-map-editor/"><strong>Open the app</strong></a> · <a href="#features">Features</a> · <a href="#offline-use">Offline use</a> · <a href="#development">Development</a></p>
+</div>
 
-Aplicación web que convierte la imagen de un mapa (fantasía, ciencia ficción…) en un **planeta 3D** y permite anotarlo por capas.
+<p align="center">
+  <img src="docs/screenshots/editor.webp" alt="The editor in flat view: a generated planet with continent, sea and city names, a dashed route showing its distance and travel time, and a highlighted kingdom with its area. Layers are on the left and settings on the right.">
+</p>
 
-## Funcionalidades
+## Why
 
-- **Planeta a partir de una imagen**: sube un mapa (o arrástralo a la ventana). Lo ideal es la proyección equirectangular (proporción 2:1); otras proporciones se adaptan a 2:1. Sin imagen, se genera un planeta procedural (🎲 Aleatorio).
-- **Vista plana o globo**: botones 🗺 Plano / 🌍 Globo. Todas las herramientas funcionan en ambas vistas. En el globo, una brújula y las marcas N/S indican dónde está el norte, y se puede mostrar el **eje de rotación** (opcional).
-- **Nombres** (T): continentes, regiones/reinos, ciudades, capitales y mares, con fuente, tamaño, color, contorno, espaciado, rotación y símbolo.
-  - **Fuentes**: las básicas del sistema, una selección de [Google Fonts](https://fonts.google.com) para mapas (fantasía y medieval, clásicas, ciencia ficción, modernas, manuscritas) o cualquier otra escribiendo su nombre. Se descargan de Google la primera vez que se usan y quedan guardadas para trabajar sin conexión. Solo se contacta con Google si eliges una de sus fuentes.
-  - **Símbolos**: un desplegable con iconos agrupado por temática: básicos (punto, estrella, cuadrado), fantasía y medieval (castillo, velero, templo, dragón…), moderno (ciudad, barco, aeropuerto, fábrica…), ciencia ficción (cohete, planeta, OVNI, satélite…), naturaleza (bosque, volcán, lago…) y mapa y general (puerto, faro, puente, tienda…). 69 iconos en total.
-- **Rutas** (R): clic para añadir puntos y Intro, doble clic o clic derecho para terminar. Para editarlas, arrastra los vértices o los puntos intermedios ◦, que añaden giros nuevos; Alt+clic borra un punto. Tienen curvas suaves opcionales, flecha y estilo de trazo. Por defecto muestran su nombre; opcionalmente, la **distancia** y la **duración** según el medio de transporte (a pie, caballo, barco, dragón, nave… o la velocidad que indiques). En el plano, la ruta va recta por el mapa tal como la ves; en el globo toma el camino más corto, y si cruza el borde del mapa continúa por el otro lado. Para cruzar el borde desde el plano, cambia el **centro** del mapa (campo «Centro» arriba a la derecha, o arrastra el mapa hacia los lados) y dibuja por encima del antiguo borde.
-- **Regiones** (G): polígonos con relleno de color o transparentes (opacidad 0) para continentes, países o reinos, con nombre y **superficie**.
-- **Varita** (W): clic dentro de una zona de la imagen (un continente, un mar, un país coloreado…) y crea una región que **sigue los bordes dibujados** en el mapa. Se ajustan la tolerancia de color, la simplificación del contorno y si se rellenan huecos (lagos, textos). Después se edita como cualquier región.
-- **Capas**: Continentes, Regiones, Rutas y Nombres por defecto. Puedes añadir más capas, ocultarlas, cambiar su opacidad, renombrarlas, reordenarlas o borrarlas, y mover elementos de una capa a otra.
-- **Escala**: radio del planeta (con valores de referencia), unidades en km, millas, leguas o una unidad personalizada, y barra de escala personalizable: visible u oculta, con o sin recuadro de fondo, posición, tamaño, divisiones, color y texto. La herramienta **Medir** (M) calcula distancias (por el recorrido y en línea ortodrómica) y el área, sirve para **calibrar la escala** con una distancia conocida y puede convertir la medición en una ruta.
-- **Valores exactos y predeterminados**: cada slider tiene al lado un campo numérico para escribir el valor o ajustarlo con las flechas, y un botón ↺ para volver a su valor predeterminado.
-- **Guardado automático**: el mapa subido y todas las ediciones se guardan en el navegador (IndexedDB) y se recuperan al recargar o volver a abrir la web. «✚ Nuevo» empieza un mapa desde cero. Las acciones que no se pueden deshacer (sustituir tu mapa, abrir otro proyecto, empezar uno nuevo, borrar el GIF) piden confirmación; el resto se deshace con Ctrl+Z.
-- **GIF animado** del planeta girando (se puede descargar o eliminar y generar otro): tamaño, velocidad (también en sentido inverso), fotogramas por segundo, inclinación del eje y ángulo de la cámara. Cada GIF da exactamente una vuelta y se repite sin cortes.
-- **Exportación**: mapa plano en PNG con todas las ediciones y la escala, imagen del globo (desde cualquier vista), y proyecto `.json` (guarda la imagen y las capas) para seguir editando después.
-- Deshacer y rehacer (Ctrl+Z / Ctrl+Y).
-- **Móvil y tablet**: pensada para escritorio, pero también se usa con el dedo. En pantallas estrechas (móvil o tablet en vertical) los paneles de capas y propiedades se abren como cajones con los botones de la izquierda del mapa, y la barra superior se desplaza hacia los lados. Mientras dibujas aparecen los botones **Terminar**, **Último punto** y **Cancelar** (equivalen a Intro, quitar el último punto y Esc). Se pellizca para hacer zoom, se arrastra para mover el mapa, se mantiene pulsado un punto para borrarlo, y los puntos de control son más grandes al tocar. En tablet horizontal se ven los tres paneles como en el escritorio.
+Worldbuilders usually draw maps flat, but planets are round. Globe Map Editor wraps your map image around a sphere and lets you annotate it on both the flat map and the globe at once.
 
-Las distancias se calculan sobre la esfera siguiendo el trazado dibujado. Las áreas se calculan con exactitud para polígonos dibujados sobre el mapa equirectangular (teorema de Green).
+- **See your world as a planet.** Upload an equirectangular map and spin it as a lit 3D globe with atmosphere and stars. No map? Generate a random planet.
+- **Annotate in layers.** Add names, routes and regions in layers you can show, hide, fade, reorder and rename, as in an image editor.
+- **Real distances on a sphere.** Routes show their length and how long the journey takes on foot, on horseback, under sail or on a dragon. Regions show their area, and the scale follows the planet radius you choose.
+- **Trace borders automatically.** The magic wand turns a continent, sea or coloured country in your image into an editable region that follows its outline.
+- **Your maps stay on your device.** Everything runs in the browser, your work is saved automatically and the app works offline. It can even be a single HTML file.
+- **Share it.** Export the annotated flat map or the globe as PNG, or an animated GIF of the planet spinning.
+- **Desktop first, but usable on phones and tablets.**
 
-## Uso sin conexión
+<p align="center">
+  <img src="docs/screenshots/globe.webp" alt="The same world on the globe: the route curves along the shortest path, and the kingdom and its capital are drawn on the sphere." width="800">
+</p>
 
-La app no usa ningún servidor ni recurso externo: todo se procesa en el navegador y tus mapas no salen de tu equipo.
+<sub>The world in these screenshots (Aldmere, Norvhal, the Kingdom of Vael…) is fictional, made with the app's random planet generator.</sub>
 
-- **Web instalable (PWA)**: después de la primera visita, un service worker guarda la app y funciona sin conexión. En Chrome o Edge también puedes instalarla como aplicación (icono de instalar en la barra de direcciones).
-- **Un solo archivo**: `globe-map-editor-offline.html` (en la web publicada o en `dist/` tras `npm run build`) contiene toda la app en un único HTML. Descárgalo y ábrelo con doble clic, sin servidor ni internet.
+## Getting started
 
-Al compartir el enlace (WhatsApp, Telegram, X, Discord…) se muestra una vista previa con imagen (`public/og-image.png`). Para regenerarla junto a los iconos tras cambios visuales: `npm run build && node scripts/generate-images.mjs`. Si publicas en otra URL, define `SITE_URL` al construir.
+Open **<https://jgalilea.github.io/globe-map-editor/>**. There is nothing to install and no account.
 
-## Desarrollo
+1. Click **Upload map** (or drag an image onto the window). An equirectangular image with a 2:1 aspect ratio wraps the globe without distortion; other ratios are stretched to 2:1. To try it out first, press **Random** for a generated planet.
+2. Pick a tool in the top bar (**Name**, **Route**, **Region**, **Wand**, **Measure**) and click on the map.
+3. Switch between **Flat** and **Globe** at any time; every tool works in both views.
+4. Your work is saved in the browser as you go. Use **Save** to keep a `.json` project file you can **Open** later or on another computer.
+
+## Features
+
+### Planet from an image
+
+Upload a map, or drag it onto the window. The ideal is an equirectangular projection (2:1 ratio). Other ratios are adapted to 2:1. Without an image, a procedural planet is generated (**Random**).
+
+Images up to 16,384 px per side, 128 megapixels and 200 MB per file are accepted.
+
+### Flat or globe view
+
+The **Flat** and **Globe** buttons switch views, and all tools work in both. On the globe, a compass and N/S marks show where north is, and the **rotation axis** can be shown too (optional). Globe settings cover auto-rotation and its speed, axial tilt, lighting, atmosphere and its colour, stars and the background.
+
+### Names (T)
+
+Continents, regions or kingdoms, cities, capitals and seas, with font, size, colour, outline, letter spacing, rotation and symbol. Quick styles set up each kind in one click.
+
+- **Fonts**: the basic system fonts, a selection of [Google Fonts](https://fonts.google.com) suited to maps (fantasy and medieval, classic, science fiction, modern, handwritten), or any other Google font by typing its name. Fonts are downloaded from Google the first time they are used and kept for offline work. The app only contacts Google if you choose one of its fonts.
+- **Symbols**: a drop-down of icons grouped by theme. The themes are basic shapes (dot, star, square), fantasy and medieval (castle, sailboat, temple, dragon…), modern (city, ship, airport, factory…), science fiction (rocket, planet, UFO, satellite…), nature (forest, volcano, lake…), and map and general (port, lighthouse, bridge, shop…). There are 69 icons in total.
+
+### Routes (R)
+
+Click to add points, then press Enter, double-click or right-click to finish. To edit a route:
+- Drag its points.
+- Drag the in-between points ◦ to add new bends.
+- Alt+click a point to delete it.
+
+Routes have optional smooth curves, an arrow and a line style (solid, dashed, dotted). By default they show their name. They can also show the **distance** and the **travel time** for a mode of travel: on foot, on horseback, by cart, sailing ship, flight or dragon, starship, or a speed you set.
+
+On the flat map a route runs straight across the map as you see it. On the globe it takes the shortest path, and if it crosses the map's edge it continues on the other side. To cross the edge from the flat map, change the map's **centre**: use the **Centre** field at the top right, or drag the map sideways. Then draw over the old edge.
+
+### Regions (G)
+
+Regions are polygons with a colour fill, or transparent (opacity 0). Use them for continents, countries or kingdoms. They can show their name and **area**.
+
+### Magic wand (W)
+
+Click inside an area of the image (a continent, a sea, a coloured country…) to create a region that **follows the borders drawn** on the map. You can adjust the colour tolerance and the outline simplification, and choose whether holes such as lakes and text are filled. Afterwards it edits like any other region.
+
+### Layers
+
+By default there are four layers: Names, Routes, Regions and Continents. You can add more layers, and hide, fade, rename, reorder or delete them. Items can be moved from one layer to another.
+
+### Scale and measuring
+
+**Planet radius**:
+- Reference sizes: Earth, Mars, Moon, small, giant.
+- Units: kilometres, miles, leagues, or a custom unit.
+
+**Scale bar**:
+- Shown or hidden, with or without a background box.
+- Position, size, divisions, colour and caption.
+
+**Measure** (M):
+- Distances along the drawn path and along the great circle, plus the enclosed area.
+- **Calibrate the scale** from a known distance.
+- Turn the measurement into a route.
+
+Distances are calculated on the sphere along the drawn path. Areas are exact for polygons drawn on the equirectangular map (Green's theorem).
+
+### Exact values and defaults
+
+Every slider has a number field beside it, so you can type a value or step it with the arrows. A ↺ button returns it to its default value.
+
+### Autosave
+
+The uploaded map and all edits are saved in the browser (IndexedDB) and come back when you reload or reopen the site. **New** starts a map from scratch.
+
+Actions that cannot be undone ask for confirmation: replacing your map, opening another project, starting a new one and deleting the GIF. Everything else can be undone with Ctrl+Z.
+
+### Animated GIF
+
+Create a GIF of the planet spinning, then download it, or delete it and make another. You can set the size, the speed (also in reverse), the frames per second, the axial tilt and the camera angle. Each GIF makes exactly one turn and loops seamlessly.
+
+### Export
+
+- **Map PNG**: the flat map with every visible layer and the scale bar.
+- **Globe PNG**: the globe image, from either view.
+- **Save**: a `.json` project with the image and the layers, to keep editing later.
+
+### Phones and tablets
+
+The app is designed for desktop, but works with a finger too.
+
+On narrow screens (a phone, or a tablet in portrait):
+- The layers and properties panels open as drawers from the buttons on the left of the map.
+- The top bar scrolls sideways.
+- In portrait, the flat map fills the height; drag sideways to see the rest.
+
+While you draw, **Finish**, **Last point** and **Cancel** buttons appear. They stand in for Enter, removing the last point and Esc.
+
+Pinch to zoom and drag to move the map. Touch and hold a point to delete it. Control points are bigger when you use touch. A tablet in landscape shows all three panels, as on desktop.
+
+<p align="center">
+  <img src="docs/screenshots/phone.webp" alt="The editor on a phone: the map fills the screen, with buttons to open the layers and properties drawers." width="270">
+  &nbsp;
+  <img src="docs/screenshots/phone-panel.webp" alt="The properties drawer open on a phone, editing the route's colour, line, travel mode and speed, with its distance and duration." width="270">
+</p>
+
+### Keyboard shortcuts
+
+| Key | Action |
+| --- | --- |
+| V | Select and edit |
+| T | Add a name |
+| R | Draw a route |
+| G | Draw a region |
+| W | Magic wand |
+| M | Measure |
+| Enter | Finish the route or region |
+| Esc | Cancel or deselect |
+| Delete / Backspace | Delete the selected item |
+| Alt+click | Delete a point |
+| Ctrl+Z / Ctrl+Y | Undo / redo |
+| Mouse wheel | Zoom |
+
+## Languages
+
+The interface is available in **English** and **Spanish**. On first visit it follows the browser's language: Spanish for Spanish browsers, English for all others. You can change it in the menu in the top bar, and the choice is remembered. Changing language does not lose your work.
+
+A language change also translates:
+- The text drawn on the map (scale, distances, durations).
+- The number format (1,234.5 / 1.234,5).
+- The default names (the world's name, the layers…), until you rename them.
+
+## Offline use
+
+The app needs no server and calls no outside service, except for the Google Fonts you choose yourself. Everything is processed in the browser and your maps never leave your device.
+
+- **Installable web app (PWA)**: after the first visit, a service worker keeps the app available offline. In Chrome or Edge you can also install it as an application (install icon in the address bar).
+- **Single file**: [`globe-map-editor-offline.html`](https://jgalilea.github.io/globe-map-editor/globe-map-editor-offline.html) contains the whole app in one HTML file. It is on the published site, and in `dist/` after `npm run build`. Download it and open it with a double click, with no server and no internet.
+
+Shared links (WhatsApp, Telegram, X, Discord…) show a preview image (`public/og-image.png`). To regenerate it and the icons after visual changes, run `npm run build && node scripts/generate-images.mjs`. If you publish at another URL, set `SITE_URL` when building.
+
+## Development
+
+Requires Node.js and npm.
 
 ```bash
+git clone https://github.com/jgalilea/globe-map-editor.git
+cd globe-map-editor
 npm install
-npm run dev          # servidor de desarrollo
-npm run build        # build en dist/ (web + versión offline de un solo archivo)
-npm test             # tests unitarios (Vitest)
+npm run dev          # development server
+npm run build        # build into dist/ (website + single-file offline version)
+npm test             # unit tests (Vitest)
 npx playwright install chromium
-npm run test:e2e     # tests end-to-end (Playwright, construye y sirve la app)
-npm run test:all     # typecheck + unitarios + build + e2e
+npm run test:e2e     # end-to-end tests (Playwright; builds and serves the app)
+npm run test:all     # typecheck + unit + build + e2e
 ```
 
-## Idiomas
+The end-to-end tests also run the app on emulated phones and tablets.
 
-La interfaz está en **español** e **inglés**. Al abrirla por primera vez usa el idioma del navegador (español si es español, inglés en los demás casos) y se puede cambiar en el menú de la barra superior; la elección se recuerda. Al cambiar de idioma no se pierde el trabajo. También se traducen los textos que se dibujan en el mapa (escala, distancias y duraciones), el formato de los números (1.234,5 / 1,234.5) y los nombres por defecto («Mi mundo», capas…) mientras no los cambies.
+Built with TypeScript, Vite, three.js, gifenc and [Tabler Icons](https://tabler.io/icons). The icons are bundled into the build, so they work offline.
 
-Tecnologías: TypeScript, Vite, three.js, gifenc y [Tabler Icons](https://tabler.io/icons) (incluidos en el build, funcionan sin conexión).
+### Continuous integration
 
-## GitHub Actions
+On every push and pull request, `.github/workflows/ci.yml` runs:
+- the type check;
+- the unit tests;
+- the build;
+- the end-to-end tests in Chromium.
 
-`.github/workflows/ci.yml` ejecuta en cada push y pull request la comprobación de tipos, los tests unitarios, el build y los tests e2e en Chromium. En `main`, además, publica la web en **GitHub Pages**. Para activarlo, ve a *Settings → Pages → Source* y elige **GitHub Actions**.
+On `main` it also publishes the site to **GitHub Pages**. To enable this on a fork, go to *Settings → Pages → Source* and choose **GitHub Actions**.
+
+## License
+
+[MIT](LICENSE). The bundled [Tabler Icons](https://tabler.io/icons) are also MIT licensed. Google Fonts you choose are downloaded from Google under their own licences (mostly the SIL Open Font License).
