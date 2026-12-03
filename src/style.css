@@ -343,6 +343,11 @@ aside.right {
   padding: 2px 4px;
 }
 
+.layer-head input[type='text']:hover {
+  border-color: var(--border);
+  cursor: text;
+}
+
 .layer-head input[type='text']:focus {
   border-color: var(--border);
   background: #0d121c;

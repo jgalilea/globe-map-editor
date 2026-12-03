@@ -390,3 +390,32 @@ test.describe('exportación', () => {
     await expect(page.getByTestId('toast')).toHaveClass(/error/);
   });
 });
+
+test('se puede renombrar una capa haciendo clic y escribiendo', async ({ page }) => {
+  await openApp(page);
+  const layer = page.locator('[data-testid="layer"]').nth(2); // "Regiones", not active
+  await expect(layer).not.toHaveClass(/active/);
+  const name = layer.getByTestId('layer-name');
+  await name.click();
+  await expect(name).toBeFocused(); // the click must not rebuild the list
+  await expect(layer).toHaveClass(/active/);
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('Reinos del Norte');
+  await page.keyboard.press('Enter');
+  expect(await page.evaluate(() => (window as any).__app.project.layers.map((l: any) => l.name))).toContain('Reinos del Norte');
+  await expect(page.locator('[data-testid="layer"]').nth(2).getByTestId('layer-name')).toHaveValue('Reinos del Norte');
+  // Typing letters in the name did not switch tools (V, T, R… are shortcuts).
+  await expect(page.getByTestId('tool-select')).toHaveClass(/active/);
+  // Escape cancels an edit; an empty name falls back to the type name.
+  const n2 = page.locator('[data-testid="layer"]').nth(2).getByTestId('layer-name');
+  await n2.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('Otro');
+  await page.keyboard.press('Escape');
+  await expect(n2).toHaveValue('Reinos del Norte');
+  await n2.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-testid="layer"]').nth(2).getByTestId('layer-name')).toHaveValue('Regiones');
+});

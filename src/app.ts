@@ -524,9 +524,12 @@ export class App implements EditorHost {
     this.scheduleSave();
   }
 
+  /** Marks a layer as active without rebuilding the list (that would steal focus from its inputs). */
   setActiveLayer(id: string): void {
     this.activeLayerId = id;
-    this.refreshLayers();
+    for (const el of this.els.layers.querySelectorAll<HTMLElement>('[data-testid="layer"]')) {
+      el.classList.toggle('active', el.dataset.layerId === id);
+    }
   }
 
   addLayer(type: LayerType): Layer {
@@ -873,10 +876,18 @@ export class App implements EditorHost {
         layer.visible = visible.checked;
         this.commit();
       });
-      const name = h('input', { type: 'text', value: layer.name, testid: 'layer-name' });
+      const name = h('input', { type: 'text', value: layer.name, testid: 'layer-name', title: 'Clic para cambiar el nombre de la capa', spellcheck: false });
       name.addEventListener('change', () => {
         layer.name = name.value.trim() || LAYER_TYPE_NAMES[layer.type];
+        name.value = layer.name;
         this.commit();
+      });
+      name.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') name.blur();
+        if (e.key === 'Escape') {
+          name.value = layer.name;
+          name.blur();
+        }
       });
       const opacity = h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: String(layer.opacity), title: 'Opacidad', testid: 'layer-opacity' });
       opacity.addEventListener('input', () => {
