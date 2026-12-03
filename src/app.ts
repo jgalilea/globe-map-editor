@@ -36,7 +36,7 @@ import type { MapView } from './views/types';
 import { createGlobeGif, renderGlobePng, type GifOptions } from './gif';
 import { gifPlan } from './gif-plan';
 import type { Pixels, WandOptions } from './wand';
-import { clearState, loadState, saveState } from './storage';
+import { loadState, saveState } from './storage';
 
 const MAX_WORKING_WIDTH = 4096;
 const STATE_KEY = 'autosave';
@@ -388,11 +388,8 @@ export class App implements EditorHost {
   /** Starts over with an empty project and a generated planet. */
   async newProject(): Promise<void> {
     if (!confirm('¿Empezar un mapa nuevo? Se borrará el trabajo actual de este navegador (guárdalo antes con «Guardar» si lo quieres conservar).')) return;
-    try {
-      await Promise.all([clearState(STATE_KEY), clearState(IMAGE_KEY)]);
-    } catch {
-      /* nothing saved */
-    }
+    // Reset synchronously (no await before this point), then overwrite the saved session.
+    clearTimeout(this.saveTimer);
     this.project = createProject();
     this.editor.selectedId = null;
     this.editor.drawing = [];
@@ -404,7 +401,9 @@ export class App implements EditorHost {
     this.history.reset(this.snapshot());
     this.renderCompositeNow();
     this.refreshAll();
-    this.scheduleSave(true);
+    this.imageDirty = true;
+    this.saved = this.saveNow();
+    await this.saved;
     this.toast('Nuevo mapa.');
   }
 
