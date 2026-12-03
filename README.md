@@ -207,4 +207,4 @@ On `main` it also publishes the site to **GitHub Pages**. To enable this on a fo
 
 ## License
 
-[MIT](LICENSE). The bundled [Tabler Icons](https://tabler.io/icons) are also MIT licensed. Google Fonts you choose are downloaded from Google under their own licences (mostly the SIL Open Font License).
+[MIT](LICENSE). The bundled libraries (three.js, gifenc and [Tabler Icons](https://tabler.io/icons)) are also MIT licensed; their notices are shown in the app's **Help** panel, under *Third-party licences*. Google Fonts you choose are downloaded from Google under their own licences (mostly the SIL Open Font License).

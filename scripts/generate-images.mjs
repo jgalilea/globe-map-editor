@@ -80,7 +80,7 @@ try {
       <img style="width:${inner}px;height:${inner}px" src="data:image/svg+xml,${encodeURIComponent(svg)}"></body>`);
     await icon.screenshot({ path: `public/${name}`, omitBackground: !maskable });
   }
-  console.log('✓ public/og-image.png, iconos PNG');
+  console.log('✓ public/og-image.png, PNG icons');
 } finally {
   await browser.close();
   await new Promise((r) => server.httpServer.close(r));

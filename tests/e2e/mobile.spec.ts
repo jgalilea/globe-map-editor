@@ -79,6 +79,15 @@ test.describe('móvil', () => {
     await expect(page.getByTestId('label-text')).toBeInViewport();
   });
 
+  test('la ayuda explica los gestos táctiles en vez de los atajos de teclado', async ({ page }) => {
+    await openOn(page);
+    await page.getByTestId('open-layers').tap();
+    await page.locator('aside.left summary', { hasText: 'Ayuda' }).tap();
+    const help = page.locator('aside.left .panel', { hasText: 'Ayuda' });
+    await expect(help).toContainText('Pellizcar');
+    await expect(help).not.toContainText('Ctrl+Z');
+  });
+
   test('pellizcar hace zoom en el mapa plano', async ({ page }) => {
     await openOn(page);
     const cdp = await page.context().newCDPSession(page);
@@ -143,4 +152,15 @@ test('en escritorio no hay cajones ni botones táctiles', async ({ page }) => {
   await expect(page.getByTestId('open-layers')).toBeHidden();
   await expect(page.getByTestId('layers')).toBeInViewport();
   await expect(page.getByTestId('hint')).toContainText('Clic');
+});
+
+test('la ayuda muestra los atajos y las licencias de terceros', async ({ page }) => {
+  await openOn(page);
+  await page.locator('aside.left summary', { hasText: 'Ayuda' }).click();
+  const help = page.locator('aside.left .panel', { hasText: 'Ayuda' });
+  await expect(help).toContainText('Ctrl+Z');
+  await expect(help).not.toContainText('Pellizcar');
+  await page.getByTestId('third-party-licenses').locator('summary').click();
+  const text = await page.getByTestId('third-party-licenses').locator('pre').textContent();
+  for (const notice of ['three.js authors', 'Matt DesLauriers', 'Paweł Kuna', 'Permission is hereby granted']) expect(text).toContain(notice);
 });

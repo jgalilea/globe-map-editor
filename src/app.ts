@@ -1,3 +1,6 @@
+import threeLicense from '../node_modules/three/LICENSE?raw';
+import gifencLicense from '../node_modules/gifenc/LICENSE.md?raw';
+import tablerLicense from '../node_modules/@tabler/icons/LICENSE?raw';
 import { LANGS, getLang, setLang, t, translateDefault, type Lang } from './i18n';
 import { Editor, type EditorHost, type Tool } from './editor';
 import type { UV } from './geo';
@@ -94,6 +97,15 @@ const TOUCH_HINTS: Record<Tool, string> = {
   wand: t('Toca dentro de una zona del mapa para crear una región que sigue sus bordes.'),
   measure: t('Toca dos o más puntos para medir la distancia.'),
 };
+
+/** Licences of the libraries bundled into the app (MIT asks to keep their notice with every copy). */
+const THIRD_PARTY_LICENSES = [
+  ['three.js', threeLicense],
+  ['gifenc', gifencLicense],
+  ['Tabler Icons', tablerLicense],
+]
+  .map(([name, text]) => `${name}\n\n${text.trim()}`)
+  .join('\n\n----------------------------------------\n\n');
 
 /** Touch is the main input (phones, tablets). */
 const touchFirst = (): boolean => window.matchMedia('(pointer: coarse)').matches;
@@ -1678,24 +1690,34 @@ function panel(title: string, open: boolean, ...children: Array<Node | null>): H
 }
 
 function helpLines(): Node[] {
-  const lines: Array<[string, string]> = [
-    ['V', t('Seleccionar y editar')],
-    ['T', t('Añadir nombre')],
-    ['R', t('Dibujar ruta')],
-    ['G', t('Dibujar región')],
-    ['W', t('Varita: región que sigue los bordes del mapa')],
-    ['M', t('Medir distancias')],
-    [t('Intro'), t('Terminar ruta/región')],
-    ['Esc', t('Cancelar / deseleccionar')],
-    [t('Supr'), t('Borrar elemento')],
-    [t('Alt+clic'), t('Borrar un punto')],
-    ['Ctrl+Z / Ctrl+Y', t('Deshacer / rehacer')],
-    [t('Rueda'), 'Zoom'],
-    [t('Pellizcar'), t('Zoom (pantalla táctil)')],
-    [t('Mantener pulsado un punto'), t('Borrarlo (pantalla táctil)')],
-  ];
+  // Touch screens get the gestures; keyboard shortcuts are of little use there.
+  const lines: Array<[string, string]> = touchFirst()
+    ? [
+        [t('Tocar'), t('Seleccionar, o añadir un punto con la herramienta activa')],
+        [t('Arrastrar'), t('Mover el mapa, o un punto del elemento seleccionado')],
+        [t('Pellizcar'), 'Zoom'],
+        [t('Mantener pulsado un punto'), t('Borrarlo')],
+        [t('Terminar'), t('Acabar la ruta o la región que estás dibujando')],
+        [t('Último punto'), t('Quitar el último punto dibujado')],
+      ]
+    : [
+        ['V', t('Seleccionar y editar')],
+        ['T', t('Añadir nombre')],
+        ['R', t('Dibujar ruta')],
+        ['G', t('Dibujar región')],
+        ['W', t('Varita: región que sigue los bordes del mapa')],
+        ['M', t('Medir distancias')],
+        [t('Intro'), t('Terminar ruta/región')],
+        ['Esc', t('Cancelar / deseleccionar')],
+        [t('Supr'), t('Borrar elemento')],
+        [t('Alt+clic'), t('Borrar un punto')],
+        ['Ctrl+Z / Ctrl+Y', t('Deshacer / rehacer')],
+        [t('Rueda'), 'Zoom'],
+      ];
   return [
     h('p', { text: t('Sube un mapa en proyección equirectangular (proporción 2:1) para que envuelva el planeta sin deformarse.') }),
     ...lines.map(([k, t]) => h('div', {}, h('kbd', { text: k }), ` ${t}`)),
+    h('p', { class: 'credits', text: t('Hecho con three.js, gifenc y Tabler Icons, con licencia MIT.') }),
+    h('details', { class: 'licenses', testid: 'third-party-licenses' }, h('summary', { text: t('Licencias de terceros') }), h('pre', { text: THIRD_PARTY_LICENSES })),
   ];
 }

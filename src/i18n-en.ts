@@ -38,9 +38,16 @@ export const EN: Record<string, string> = {
   'Deshacer / rehacer': 'Undo / redo',
   Rueda: 'Wheel',
   Pellizcar: 'Pinch',
-  'Zoom (pantalla táctil)': 'Zoom (touch screen)',
+  Tocar: 'Tap',
+  'Seleccionar, o añadir un punto con la herramienta activa': 'Select, or add a point with the active tool',
+  Arrastrar: 'Drag',
+  'Mover el mapa, o un punto del elemento seleccionado': 'Move the map, or a point of the selected item',
+  Borrarlo: 'Delete it',
+  'Acabar la ruta o la región que estás dibujando': 'Finish the route or region you are drawing',
+  'Quitar el último punto dibujado': 'Remove the last point drawn',
+  'Hecho con three.js, gifenc y Tabler Icons, con licencia MIT.': 'Made with three.js, gifenc and Tabler Icons, under the MIT licence.',
+  'Licencias de terceros': 'Third-party licences',
   'Mantener pulsado un punto': 'Touch and hold a point',
-  'Borrarlo (pantalla táctil)': 'Delete it (touch screen)',
   'Sube un mapa en proyección equirectangular (proporción 2:1) para que envuelva el planeta sin deformarse.': 'Upload a map in equirectangular projection (2:1 ratio) so it wraps the planet without distortion.',
 
   // Messages
