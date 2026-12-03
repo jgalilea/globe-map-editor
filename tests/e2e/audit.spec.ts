@@ -40,7 +40,9 @@ test('Intro termina la ruta aunque el foco esté en el botón de la herramienta'
 
 test('un proyecto malicioso o corrupto no bloquea la página', async ({ page }) => {
   await openApp(page);
-  const huge = Array.from({ length: 50_000 }, (_, i) => ({ u: (i % 100) / 100, v: 0.5 }));
+  // 50 000 points along a winding path (cut to 5 000 on import). A zigzag across the whole
+  // planet would only measure the CI machine's emulated GPU, not the app.
+  const huge = Array.from({ length: 50_000 }, (_, i) => ({ u: 0.1 + (0.8 * i) / 50_000, v: 0.5 + 0.2 * Math.sin(i / 500) }));
   const file = {
     app: 'globe-map-editor',
     image: null,
