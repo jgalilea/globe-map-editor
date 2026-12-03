@@ -29,8 +29,9 @@ import { TRAVEL_MODES, formatArea, formatDistance, formatDuration, formatNumber,
 import { FlatView } from './views/flat';
 import { GlobeView, defaultGlobeSettings as defaultGlobe, type GlobeSettings } from './views/globe';
 import type { MapView } from './views/types';
-import { createGlobeGif, type GifOptions } from './gif';
+import { createGlobeGif, renderGlobePng, type GifOptions } from './gif';
 import { gifPlan } from './gif-plan';
+import type { Pixels } from './wand';
 
 const MAX_WORKING_WIDTH = 4096;
 const MAX_EXPORT_WIDTH = 8192;
@@ -40,6 +41,7 @@ const TOOLS: Array<{ id: Tool; name: string; key: string; icon: string }> = [
   { id: 'label', name: 'Nombre', key: 't', icon: 'T' },
   { id: 'route', name: 'Ruta', key: 'r', icon: '〰' },
   { id: 'region', name: 'Región', key: 'g', icon: '⬠' },
+  { id: 'wand', name: 'Varita', key: 'w', icon: '🪄' },
   { id: 'measure', name: 'Medir', key: 'm', icon: '📏' },
 ];
 
@@ -49,6 +51,7 @@ const HINTS: Record<Tool, string> = {
   label: 'Clic en el mapa para colocar un nombre (elige el tipo arriba). Luego escribe el texto en el panel de propiedades.',
   route: 'Clic para añadir puntos. Doble clic, Intro o clic derecho para terminar. Esc cancela.',
   region: 'Clic para añadir vértices. Clic en el primer punto, doble clic o Intro para cerrar. Esc cancela.',
+  wand: 'Clic dentro de una zona del mapa (continente, mar, país…) para crear una región que sigue sus bordes. Ajusta la tolerancia si se queda corta o se desborda.',
   measure: 'Clic para medir distancias entre puntos (también el área encerrada). Esc borra la medición.',
 };
 
@@ -85,6 +88,28 @@ export class App implements EditorHost {
   }
 
   // ---------------------------------------------------------------- host API
+
+  private pixelCache: { source: CanvasImageSource; pixels: Pixels } | null = null;
+
+  imagePixels(): Pixels | null {
+    const src = this.baseImage;
+    if (!src) return null;
+    if (this.pixelCache?.source === src) return this.pixelCache.pixels;
+    const w = Math.min(2048, this.baseImageSize.w);
+    const h = Math.round(w / 2);
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d', { willReadFrequently: true })!;
+    ctx.drawImage(src, 0, 0, w, h);
+    const pixels: Pixels = { data: ctx.getImageData(0, 0, w, h).data, width: w, height: h };
+    this.pixelCache = { source: src, pixels };
+    return pixels;
+  }
+
+  notify(message: string, error = false): void {
+    this.toast(message, error);
+  }
 
   compositeWidth(): number {
     return this.composite.width;
@@ -222,10 +247,24 @@ export class App implements EditorHost {
     if (blob) download(blob, `${slugify(this.project.name)}-mapa.png`);
   }
 
+  /** The planet as PNG, rendered off-screen so it works from either view. */
+  globePngDataUrl(size = 1600): string {
+    const look = this.globe?.settings ?? this.pendingGlobe ?? defaultGlobe();
+    const view = this.globe
+      ? {
+          camera: this.globe.camera.position.clone().sub(this.globe.controls.target),
+          spin: this.globe.globe.spinGroup.rotation.y,
+        }
+      : undefined;
+    return renderGlobePng(this.composite, look, size, view);
+  }
+
   exportGlobePng(): void {
-    const globe = this.ensureGlobe();
-    globe.renderNow();
-    download(globe.snapshot(), `${slugify(this.project.name)}-globo.png`);
+    try {
+      download(this.globePngDataUrl(), `${slugify(this.project.name)}-globo.png`);
+    } catch (err) {
+      this.toast(`No se pudo crear la imagen del globo: ${(err as Error).message}`, true);
+    }
   }
 
   saveProject(): void {
@@ -388,6 +427,27 @@ export class App implements EditorHost {
     presetSelect.addEventListener('change', () => (this.editor.labelPreset = presetSelect.value as LabelPreset));
     this.els.presetSelect = presetSelect;
 
+    const wo = this.editor.wandOptions;
+    const num = (value: number, min: number, max: number, step: number, testid: string, title: string, set: (v: number) => void) => {
+      const input = h('input', { type: 'number', min, max, step, value: String(value), testid, title, class: 'exact' });
+      input.addEventListener('input', () => {
+        const v = Number(input.value);
+        if (input.value !== '' && Number.isFinite(v)) set(Math.min(max, Math.max(min, v)));
+      });
+      return input;
+    };
+    const holes = h('input', { type: 'checkbox', checked: wo.fillHoles, testid: 'wand-holes' });
+    holes.addEventListener('change', () => (wo.fillHoles = holes.checked));
+    this.els.wandOptions = h(
+      'div',
+      { class: 'group wand-options', testid: 'wand-options' },
+      h('label', { class: 'muted small', title: 'Cuánto puede variar el color dentro de la zona (0–255)' }, 'Tolerancia '),
+      num(wo.tolerance, 0, 255, 2, 'wand-tolerance', 'Tolerancia de color (0–255)', (v) => (wo.tolerance = v)),
+      h('label', { class: 'muted small', title: 'Simplificación del contorno en píxeles: más alto = menos vértices' }, 'Simplificar '),
+      num(wo.detail, 0.5, 20, 0.5, 'wand-detail', 'Simplificación (px)', (v) => (wo.detail = v)),
+      h('label', { class: 'muted small', title: 'Ignorar lagos, textos y huecos dentro de la zona' }, holes, ' Rellenar huecos'),
+    );
+
     this.els.undo = h('button', { class: 'icon', title: 'Deshacer (Ctrl+Z)', testid: 'undo', onclick: () => this.undo() }, '↶');
     this.els.redo = h('button', { class: 'icon', title: 'Rehacer (Ctrl+Y)', testid: 'redo', onclick: () => this.redo() }, '↷');
     this.els.btnFlat = h('button', { testid: 'view-flat', onclick: () => this.setView('flat') }, '🗺 Plano');
@@ -411,6 +471,7 @@ export class App implements EditorHost {
       h('div', { class: 'sep' }),
       this.els.tools,
       presetSelect,
+      this.els.wandOptions,
       h('div', { class: 'sep' }),
       h('div', { class: 'group' }, this.els.undo, this.els.redo),
       h('div', { class: 'spacer' }),
@@ -557,6 +618,7 @@ export class App implements EditorHost {
   refreshToolbar(): void {
     for (const b of this.els.tools.querySelectorAll('button')) b.classList.toggle('active', b.dataset.tool === this.editor.tool);
     this.els.presetSelect.hidden = this.editor.tool !== 'label';
+    this.els.wandOptions.hidden = this.editor.tool !== 'wand';
     (this.els.undo as HTMLButtonElement).disabled = !this.history.canUndo;
     (this.els.redo as HTMLButtonElement).disabled = !this.history.canRedo;
     this.els.btnFlat.classList.toggle('active', this.view === 'flat');
@@ -587,6 +649,19 @@ export class App implements EditorHost {
         this.changed();
       });
       opacity.addEventListener('change', () => this.commit());
+      const opacityBox = h('input', { type: 'number', class: 'exact', min: 0, max: 100, step: 5, value: String(Math.round(layer.opacity * 100)), title: 'Opacidad (%)', testid: 'layer-opacity-value' });
+      opacityBox.addEventListener('click', (e) => e.stopPropagation());
+      opacity.addEventListener('input', () => (opacityBox.value = String(Math.round(Number(opacity.value) * 100))));
+      const fromBox = (commit: boolean) => {
+        const v = Number(opacityBox.value);
+        if (opacityBox.value === '' || !Number.isFinite(v)) return;
+        layer.opacity = Math.min(1, Math.max(0, v / 100));
+        opacity.value = String(layer.opacity);
+        if (commit) this.commit();
+        else this.changed();
+      };
+      opacityBox.addEventListener('input', () => fromBox(false));
+      opacityBox.addEventListener('change', () => fromBox(true));
       const stop = (fn: () => void) => (e: Event) => {
         e.stopPropagation();
         fn();
@@ -601,8 +676,9 @@ export class App implements EditorHost {
       const opts = h(
         'div',
         { class: 'layer-opts' },
-        h('span', { class: 'muted small', text: 'Opacidad' }),
         opacity,
+        opacityBox,
+        h('span', { class: 'muted small', text: '%' }),
         h('button', { class: 'icon', title: 'Subir capa', testid: 'layer-up', onclick: stop(() => moveLayer(this.project, layer.id, 1) && this.commit()) }, '↑'),
         h('button', { class: 'icon', title: 'Bajar capa', testid: 'layer-down', onclick: stop(() => moveLayer(this.project, layer.id, -1) && this.commit()) }, '↓'),
         h('button', {
@@ -700,7 +776,7 @@ export class App implements EditorHost {
       { key: 'color', label: 'Color', type: 'color', testid: 'label-color' },
       { key: 'halo', label: 'Contorno', type: 'color' },
       { key: 'spacing', label: 'Espaciado', type: 'range', min: 0, max: 40, step: 1 },
-      { key: 'rotation', label: 'Rotación', type: 'range', min: -90, max: 90, step: 1, format: (v) => `${v}°` },
+      { key: 'rotation', label: 'Rotación', type: 'range', min: -90, max: 90, step: 1, unit: '°' },
       {
         key: 'marker',
         label: 'Símbolo',
@@ -774,7 +850,7 @@ export class App implements EditorHost {
       { key: 'showName', label: 'Mostrar nombre', type: 'checkbox' },
       { key: 'showArea', label: 'Mostrar superficie', type: 'checkbox', testid: 'region-show-area' },
       { key: 'fill', label: 'Relleno', type: 'color' },
-      { key: 'fillOpacity', label: 'Opacidad relleno', type: 'range', min: 0, max: 1, step: 0.05, testid: 'region-fill-opacity', format: (v) => (v === 0 ? 'transp.' : `${Math.round(v * 100)}%`) },
+      { key: 'fillOpacity', label: 'Opacidad relleno', type: 'range', min: 0, max: 1, step: 0.05, testid: 'region-fill-opacity', unit: '0–1' },
       { key: 'stroke', label: 'Borde', type: 'color' },
       { key: 'strokeWidth', label: 'Grosor borde', type: 'range', min: 0, max: 14, step: 0.5 },
       { key: 'dash', label: 'Trazo', type: 'select', options: [['solid', 'Continuo'], ['dashed', 'Discontinuo'], ['dotted', 'Punteado']] },
@@ -887,6 +963,22 @@ export class App implements EditorHost {
       unitFields.push({ key: 'customUnitKm', label: 'km por unidad', type: 'number', min: 0.0001, step: 'any', testid: 'custom-unit-km' });
     }
     unitFields.push({ key: 'showScale', label: 'Mostrar barra de escala', type: 'checkbox', testid: 'show-scale' });
+    if (s.showScale) {
+      unitFields.push(
+        { key: 'scaleBackground', label: 'Recuadro de fondo', type: 'checkbox', testid: 'scale-background' },
+        { key: 'scaleNote', label: 'Texto «Escala en el ecuador»', type: 'checkbox', testid: 'scale-note' },
+        {
+          key: 'scalePosition',
+          label: 'Posición',
+          type: 'select',
+          options: [['bottom-left', 'Abajo izquierda'], ['bottom-right', 'Abajo derecha'], ['top-left', 'Arriba izquierda'], ['top-right', 'Arriba derecha']],
+          testid: 'scale-position',
+        },
+        { key: 'scaleSize', label: 'Tamaño', type: 'range', min: 0.3, max: 4, step: 0.1, unit: '×', testid: 'scale-size' },
+        { key: 'scaleSegments', label: 'Divisiones', type: 'range', min: 1, max: 10, step: 1, testid: 'scale-segments' },
+        { key: 'scaleColor', label: 'Color', type: 'color', testid: 'scale-color' },
+      );
+    }
     const info = h('div', { class: 'info', testid: 'scale-info' });
     const updateInfo = () => {
       const unit = resolveUnit(s);
@@ -933,7 +1025,7 @@ export class App implements EditorHost {
         (key) => {
           this.commit();
           this.refreshMeasure();
-          if (key === 'unit') this.refreshScale();
+          if (key === 'unit' || key === 'showScale') this.refreshScale();
         },
       ),
       h('div', { class: 'row muted small', text: 'Tamaños de referencia:' }),
@@ -949,13 +1041,16 @@ export class App implements EditorHost {
     const settings: GlobeSettings = this.globe?.settings ?? { ...(this.pendingGlobe ??= defaultGlobe()) };
     const fields: FieldDef<GlobeSettings>[] = [
       { key: 'autoRotate', label: 'Girar automáticamente', type: 'checkbox', testid: 'globe-autorotate' },
-      { key: 'spinSpeed', label: 'Velocidad giro', type: 'range', min: -90, max: 90, step: 1, format: (v) => `${v}°/s` },
-      { key: 'tilt', label: 'Inclinación eje', type: 'range', min: -90, max: 90, step: 0.5, format: (v) => `${v}°`, testid: 'globe-tilt' },
+      { key: 'spinSpeed', label: 'Velocidad giro', type: 'range', min: -90, max: 90, step: 1, unit: '°/s' },
+      { key: 'tilt', label: 'Inclinación eje', type: 'range', min: -90, max: 90, step: 0.5, unit: '°', testid: 'globe-tilt' },
       { key: 'lighting', label: 'Iluminación', type: 'checkbox' },
       { key: 'atmosphere', label: 'Atmósfera', type: 'checkbox' },
       { key: 'atmosphereColor', label: 'Color atmósfera', type: 'color' },
       { key: 'stars', label: 'Estrellas', type: 'checkbox' },
       { key: 'background', label: 'Fondo', type: 'color' },
+      { key: 'showNorth', label: 'Mostrar norte (brújula y polos)', type: 'checkbox', testid: 'globe-north' },
+      { key: 'showAxis', label: 'Mostrar eje de rotación', type: 'checkbox', testid: 'globe-axis' },
+      { key: 'axisColor', label: 'Color eje (norte)', type: 'color' },
     ];
     box.append(
       buildForm(
@@ -985,10 +1080,10 @@ export class App implements EditorHost {
     updatePlan();
     const fields: FieldDef<GifOptions>[] = [
       { key: 'size', label: 'Tamaño (px)', type: 'select', options: [['256', '256'], ['400', '400'], ['512', '512'], ['720', '720']], testid: 'gif-size' },
-      { key: 'speed', label: 'Velocidad giro', type: 'range', min: -180, max: 180, step: 5, format: (v) => `${v}°/s`, testid: 'gif-speed' },
+      { key: 'speed', label: 'Velocidad giro', type: 'range', min: -180, max: 180, step: 5, unit: '°/s', testid: 'gif-speed' },
       { key: 'fps', label: 'Fotogramas/s', type: 'range', min: 5, max: 30, step: 1, testid: 'gif-fps' },
-      { key: 'tilt', label: 'Inclinación eje', type: 'range', min: -90, max: 90, step: 0.5, format: (v) => `${v}°`, testid: 'gif-tilt' },
-      { key: 'elevation', label: 'Ángulo cámara', type: 'range', min: -80, max: 80, step: 1, format: (v) => `${v}°`, testid: 'gif-elevation' },
+      { key: 'tilt', label: 'Inclinación eje', type: 'range', min: -90, max: 90, step: 0.5, unit: '°', testid: 'gif-tilt' },
+      { key: 'elevation', label: 'Ángulo cámara', type: 'range', min: -80, max: 80, step: 1, unit: '°', testid: 'gif-elevation' },
     ];
     const progress = h('progress', { max: 1, value: 0, hidden: true, testid: 'gif-progress' });
     const result = h('div', { testid: 'gif-result' });
@@ -1013,7 +1108,21 @@ export class App implements EditorHost {
         const url = URL.createObjectURL(blob);
         result.append(
           h('img', { class: 'gif-preview', src: url, alt: 'Vista previa del GIF', testid: 'gif-preview' }),
-          h('div', { class: 'row' }, h('button', { testid: 'gif-download', onclick: () => download(blob, `${slugify(this.project.name)}-planeta.gif`) }, `⬇ Descargar GIF (${formatNumber(blob.size / 1024 / 1024, 1)} MB)`)),
+          h(
+            'div',
+            { class: 'row' },
+            h('button', { testid: 'gif-download', onclick: () => download(blob, `${slugify(this.project.name)}-planeta.gif`) }, `⬇ Descargar GIF (${formatNumber(blob.size / 1024 / 1024, 1)} MB)`),
+            h('button', {
+              class: 'danger',
+              testid: 'gif-delete',
+              title: 'Eliminar el GIF generado',
+              onclick: () => {
+                URL.revokeObjectURL(url);
+                this.lastGif = null;
+                result.replaceChildren();
+              },
+            }, '🗑 Eliminar'),
+          ),
         );
       } catch (err) {
         if ((err as Error).name !== 'AbortError') this.toast(`Error al crear el GIF: ${(err as Error).message}`, true);
@@ -1047,6 +1156,7 @@ function helpLines(): Node[] {
     ['T', 'Añadir nombre'],
     ['R', 'Dibujar ruta'],
     ['G', 'Dibujar región'],
+    ['W', 'Varita: región que sigue los bordes del mapa'],
     ['M', 'Medir distancias'],
     ['Intro', 'Terminar ruta/región'],
     ['Esc', 'Cancelar / deseleccionar'],

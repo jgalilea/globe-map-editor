@@ -5,8 +5,9 @@ import { KIND_FOR_LAYER, addItem, findItem, findLayer, newLabel, newRegion, newR
 import { REFERENCE_WIDTH, measureLabel } from './render';
 import { formatArea, formatDistance, resolveUnit } from './units';
 import type { MapView } from './views/types';
+import { wandRegion, type Pixels, type WandOptions } from './wand';
 
-export type Tool = 'select' | 'label' | 'route' | 'region' | 'measure';
+export type Tool = 'select' | 'label' | 'route' | 'region' | 'wand' | 'measure';
 
 export interface EditorHost {
   readonly project: Project;
@@ -21,6 +22,9 @@ export interface EditorHost {
   measureChanged(): void;
   cursorMoved(uv: UV | null): void;
   redrawOverlay(): void;
+  /** Pixels of the base map image, for the magic wand. */
+  imagePixels(): Pixels | null;
+  notify(message: string, error?: boolean): void;
 }
 
 type Handle = { kind: 'vertex' | 'mid' | 'label'; index: number; at: XY };
@@ -44,13 +48,37 @@ export class Editor {
   drawing: UV[] = [];
   measure: UV[] = [];
   labelPreset: LabelPreset = 'city';
+  wandOptions: WandOptions = { tolerance: 28, detail: 3, fillHoles: true, maxPoints: 200 };
   hover: { view: MapView; uv: UV | null; x: number; y: number } | null = null;
   private drag: Drag | null = null;
   private down: { x: number; y: number; view: MapView; id: number } | null = null;
   private measureCtx: CanvasRenderingContext2D;
+  /** Horizontal map copy currently drawn / hit-tested (see MapView.copies). */
+  private copy = 0;
+  /** Whole turns subtracted from flat-view clicks of the path being drawn. */
+  private drawShift = 0;
 
   constructor(private host: EditorHost) {
     this.measureCtx = document.createElement('canvas').getContext('2d')!;
+  }
+
+  private scr(view: MapView, p: UV, refU?: number): XY | null {
+    return view.uvToScreen(p, refU, this.copy);
+  }
+
+  /** Runs `fn` once per horizontal copy of the view; stops at the first truthy result. */
+  private eachCopy<T>(view: MapView, fn: () => T): T | undefined {
+    const saved = this.copy;
+    try {
+      for (const c of view.copies()) {
+        this.copy = c;
+        const r = fn();
+        if (r) return r;
+      }
+    } finally {
+      this.copy = saved;
+    }
+    return undefined;
   }
 
   get project(): Project {
@@ -129,10 +157,19 @@ export class Editor {
     return label;
   }
 
-  addPoint(uv: UV): void {
+  /**
+   * Adds a point to the path being drawn. On the flat map points follow what you see: the
+   * line goes straight across the map. On the globe (or without a view) they take the
+   * shortest way, which may cross the antimeridian.
+   */
+  addPoint(uv: UV, view?: MapView): void {
     const p = { u: uv.u, v: clampV(uv.v) };
     const list = this.tool === 'measure' ? this.measure : this.drawing;
-    list.push(list.length ? unwrapNear(list[list.length - 1], p) : { u: wrapU(p.u), v: p.v });
+    if (!list.length) {
+      this.drawShift = Math.floor(p.u);
+      list.push({ u: p.u - this.drawShift, v: p.v });
+    } else if (view?.kind === 'flat') list.push({ u: p.u - this.drawShift, v: p.v });
+    else list.push(unwrapNear(list[list.length - 1], p));
     if (this.tool === 'measure') this.host.measureChanged();
     this.host.redrawOverlay();
   }
@@ -145,16 +182,7 @@ export class Editor {
       this.host.redrawOverlay();
       return null;
     }
-    let item: Item;
-    if (kind === 'route') {
-      const n = this.countKind('route') + 1;
-      item = newRoute(pts, `Ruta ${n}`);
-    } else {
-      const active = this.host.activeLayerId ? findLayer(this.project, this.host.activeLayerId) : undefined;
-      const continent = !!active && active.type === 'regions' && /contin/i.test(active.name);
-      const n = this.countKind('region') + 1;
-      item = newRegion(pts, continent ? `Continente ${n}` : `Región ${n}`, continent);
-    }
+    const item = kind === 'route' ? newRoute(pts, `Ruta ${this.countKind('route') + 1}`) : this.makeRegion(pts);
     const layer = addItem(this.project, item, this.host.activeLayerId);
     this.host.activeLayerId = layer.id;
     this.tool = 'select';
@@ -163,6 +191,38 @@ export class Editor {
     this.host.toolChanged();
     this.host.selectionChanged();
     this.host.redrawOverlay();
+    return item;
+  }
+
+  /** A region styled as a continent when the active layer is a continents layer. */
+  private makeRegion(points: UV[]): Item {
+    const active = this.host.activeLayerId ? findLayer(this.project, this.host.activeLayerId) : undefined;
+    const continent = !!active && active.type === 'regions' && /contin/i.test(active.name);
+    const n = this.countKind('region') + 1;
+    return newRegion(points, continent ? `Continente ${n}` : `Región ${n}`, continent);
+  }
+
+  /** Magic wand: a region that follows the borders drawn in the image around `uv`. */
+  wandAt(uv: UV): Item | null {
+    const pixels = this.host.imagePixels();
+    if (!pixels) return null;
+    const res = wandRegion(pixels, uv, this.wandOptions);
+    if (!res) {
+      this.host.notify('No se encontró ninguna zona en ese punto. Prueba a subir la tolerancia.', true);
+      return null;
+    }
+    if (res.coverage > 0.85) {
+      this.host.notify('La selección ocupa casi todo el mapa. Baja la tolerancia para que se detenga en los bordes.', true);
+      return null;
+    }
+    const item = this.makeRegion(res.points);
+    const layer = addItem(this.project, item, this.host.activeLayerId);
+    this.host.activeLayerId = layer.id;
+    this.selectedId = item.id;
+    this.host.commit();
+    this.host.selectionChanged();
+    this.host.redrawOverlay();
+    this.host.notify(`Región creada con ${res.points.length} vértices. Puedes ajustar sus puntos con «Seleccionar».`);
     return item;
   }
 
@@ -211,21 +271,21 @@ export class Editor {
 
   /** Map pixels → screen pixels around a point (works for both views). */
   private screenScale(view: MapView, p: UV): number {
-    const a = view.uvToScreen(p, p.u);
+    const a = this.scr(view, p, p.u);
     const q = { u: p.u, v: p.v < 0.5 ? p.v + 0.004 : p.v - 0.004 };
-    const b = view.uvToScreen(q, p.u);
+    const b = this.scr(view, q, p.u);
     if (!a || !b) return 0;
     const W = this.host.compositeWidth();
     return Math.hypot(a.x - b.x, a.y - b.y) / (0.004 * (W / 2));
   }
 
   private screenPath(view: MapView, pts: UV[], refU: number): Array<XY | null> {
-    return densify(pts, 0.01).map((p) => view.uvToScreen(p, refU));
+    return densify(pts, 0.01).map((p) => this.scr(view, p, refU));
   }
 
   handlesFor(view: MapView, item: Item): Handle[] {
     if (item.kind === 'label') {
-      const at = view.uvToScreen(item);
+      const at = this.scr(view, item);
       return at ? [{ kind: 'label', index: 0, at }] : [];
     }
     const ref = item.points[0].u;
@@ -235,11 +295,11 @@ export class Editor {
     for (let i = 0; i < segs; i++) {
       const a = pts[i];
       const b = unwrapNear(a, pts[(i + 1) % pts.length]);
-      const at = view.uvToScreen({ u: (a.u + b.u) / 2, v: (a.v + b.v) / 2 }, ref);
+      const at = this.scr(view, { u: (a.u + b.u) / 2, v: (a.v + b.v) / 2 }, ref);
       if (at) out.push({ kind: 'mid', index: i, at });
     }
     pts.forEach((p, i) => {
-      const at = view.uvToScreen(p, ref);
+      const at = this.scr(view, p, ref);
       if (at) out.push({ kind: 'vertex', index: i, at });
     });
     return out;
@@ -249,9 +309,13 @@ export class Editor {
     const item = this.selected;
     if (!item) return null;
     // Vertices take priority over mid-points (they are listed last).
-    const hs = this.handlesFor(view, item).reverse();
-    for (const h of hs) if (Math.hypot(h.at.x - pos.x, h.at.y - pos.y) <= HANDLE_R + 3) return h;
-    return null;
+    return (
+      this.eachCopy(view, () => {
+        const dense = item.kind !== 'label' && item.points.length > 40;
+        const hs = this.handlesFor(view, item).filter((h) => !dense || h.kind !== 'mid').reverse();
+        return hs.find((h) => Math.hypot(h.at.x - pos.x, h.at.y - pos.y) <= HANDLE_R + 3) ?? null;
+      }) ?? null
+    );
   }
 
   hitItem(view: MapView, pos: XY, uv: UV | null): Item | null {
@@ -261,7 +325,7 @@ export class Editor {
       if (!layer.visible) continue;
       for (let ii = layer.items.length - 1; ii >= 0; ii--) {
         const item = layer.items[ii];
-        if (this.hitsItem(view, item, pos, uv)) return item;
+        if (this.eachCopy(view, () => this.hitsItem(view, item, pos, uv))) return item;
       }
     }
     return null;
@@ -269,7 +333,7 @@ export class Editor {
 
   private hitsItem(view: MapView, item: Item, pos: XY, uv: UV | null): boolean {
     if (item.kind === 'label') {
-      const at = view.uvToScreen(item);
+      const at = this.scr(view, item);
       if (!at) return false;
       const k = this.screenScale(view, item);
       const s = this.host.compositeWidth() / REFERENCE_WIDTH;
@@ -317,7 +381,7 @@ export class Editor {
       this.startDrag(view, e, { kind: handle.kind, itemId: item.id, index: handle.index, startUV: uv ?? { u: 0, v: 0 } });
       return;
     }
-    if (item && uv && this.hitsItem(view, item, pos, uv)) {
+    if (item && uv && this.eachCopy(view, () => this.hitsItem(view, item, pos, uv))) {
       this.startDrag(view, e, { kind: item.kind === 'label' ? 'label' : 'move', itemId: item.id, index: 0, startUV: uv });
     }
   }
@@ -367,8 +431,8 @@ export class Editor {
           d.kind = 'vertex';
           d.original = item.points.map((p) => ({ ...p }));
         }
-        const ref = item.points[d.index === 0 ? Math.min(1, item.points.length - 1) : d.index - 1];
-        const p = unwrapNear(ref, uv);
+        // Follow the pointer continuously from where the vertex is now.
+        const p = unwrapNear(item.points[d.index], uv);
         item.points[d.index] = { u: p.u, v: clampV(p.v) };
         this.normalisePoints(item.points);
       }
@@ -420,19 +484,25 @@ export class Editor {
         if (!uv) return;
         const n = this.drawing.length;
         if (n >= (this.tool === 'route' ? 2 : 3)) {
-          const last = view.uvToScreen(this.drawing[n - 1], this.drawing[0].u);
-          const first = view.uvToScreen(this.drawing[0], this.drawing[0].u);
-          const near = (p: XY | null) => p && Math.hypot(p.x - pos.x, p.y - pos.y) <= HANDLE_R + 2;
-          if (near(last) || (this.tool === 'region' && near(first))) {
+          const near = (p: XY | null) => !!p && Math.hypot(p.x - pos.x, p.y - pos.y) <= HANDLE_R + 2;
+          const closes = this.eachCopy(view, () => {
+            const last = this.scr(view, this.drawing[n - 1], this.drawing[0].u);
+            const first = this.scr(view, this.drawing[0], this.drawing[0].u);
+            return near(last) || (this.tool === 'region' && near(first));
+          });
+          if (closes) {
             this.finishDrawing();
             return;
           }
         }
-        this.addPoint(uv);
+        this.addPoint(uv, view);
         break;
       }
+      case 'wand':
+        if (uv) this.wandAt(uv);
+        break;
       case 'measure':
-        if (uv) this.addPoint(uv);
+        if (uv) this.addPoint(uv, view);
         break;
     }
   }
@@ -441,9 +511,14 @@ export class Editor {
 
   drawOverlay(ctx: CanvasRenderingContext2D, view: MapView): void {
     const item = this.selected;
-    if (item) this.drawSelection(ctx, view, item);
-    if (this.drawing.length) this.drawInProgress(ctx, view, this.drawing, this.tool === 'region', '#00e0ff');
-    if (this.measure.length) this.drawInProgress(ctx, view, this.measure, false, '#ffd400');
+    const saved = this.copy;
+    for (const c of view.copies()) {
+      this.copy = c;
+      if (item) this.drawSelection(ctx, view, item);
+      if (this.drawing.length) this.drawInProgress(ctx, view, this.drawing, this.tool === 'region', '#00e0ff');
+      if (this.measure.length) this.drawInProgress(ctx, view, this.measure, false, '#ffd400');
+    }
+    this.copy = saved;
   }
 
   private strokeScreen(ctx: CanvasRenderingContext2D, scr: Array<XY | null>): void {
@@ -467,7 +542,7 @@ export class Editor {
     ctx.lineWidth = 1.5;
     ctx.setLineDash([5, 4]);
     if (item.kind === 'label') {
-      const at = view.uvToScreen(item);
+      const at = this.scr(view, item);
       if (at) {
         const k = this.screenScale(view, item);
         const box = measureLabel(this.measureCtx, item, this.host.compositeWidth() / REFERENCE_WIDTH);
@@ -487,8 +562,20 @@ export class Editor {
       this.strokeScreen(ctx, this.screenPath(view, samples, item.points[0].u));
     }
     ctx.setLineDash([]);
+    // Many vertices (e.g. from the magic wand): smaller handles and no mid-points, to keep it readable.
+    const dense = item.kind !== 'label' && item.points.length > 40;
     for (const h of this.handlesFor(view, item)) {
+      if (dense && h.kind === 'mid') continue;
       ctx.beginPath();
+      if (dense) {
+        ctx.arc(h.at.x, h.at.y, 3, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.strokeStyle = '#0077aa';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        continue;
+      }
       if (h.kind === 'mid') {
         ctx.arc(h.at.x, h.at.y, HANDLE_R - 2.5, 0, Math.PI * 2);
         ctx.fillStyle = 'rgba(0,224,255,0.35)';
@@ -511,7 +598,8 @@ export class Editor {
   private drawInProgress(ctx: CanvasRenderingContext2D, view: MapView, pts: UV[], closed: boolean, color: string): void {
     const ref = pts[0].u;
     const all = pts.slice();
-    const hov = this.hover && this.hover.view === view && this.hover.uv ? unwrapNear(pts[pts.length - 1], this.hover.uv) : null;
+    const h = this.hover && this.hover.view === view ? this.hover.uv : null;
+    const hov = !h ? null : view.kind === 'flat' ? { u: h.u - this.drawShift, v: h.v } : unwrapNear(pts[pts.length - 1], h);
     if (hov) all.push(hov);
     if (closed && all.length >= 3) all.push(pts[0]);
     ctx.save();
@@ -524,7 +612,7 @@ export class Editor {
     this.strokeScreen(ctx, this.screenPath(view, all, ref));
     ctx.setLineDash([]);
     for (const p of pts) {
-      const s = view.uvToScreen(p, ref);
+      const s = this.scr(view, p, ref);
       if (!s) continue;
       ctx.beginPath();
       ctx.arc(s.x, s.y, 4.5, 0, Math.PI * 2);
@@ -538,7 +626,7 @@ export class Editor {
     const R = this.project.settings.radiusKm;
     const unit = resolveUnit(this.project.settings);
     const measurePts = hov ? [...pts, hov] : pts;
-    if (measurePts.length >= 2 && this.hover && this.hover.view === view) {
+    if (this.copy === 0 && measurePts.length >= 2 && this.hover && this.hover.view === view) {
       let text = formatDistance(pathLength(measurePts, false, R), unit);
       if (closed && measurePts.length >= 3) text = formatArea(polygonArea(measurePts, R), unit);
       ctx.font = 'bold 13px system-ui, sans-serif';
@@ -555,5 +643,5 @@ export class Editor {
 /** Layers whose type can hold items of the given tool. */
 export function layerAcceptsTool(layerType: keyof typeof KIND_FOR_LAYER, tool: Tool): boolean {
   const kind = KIND_FOR_LAYER[layerType];
-  return (tool === 'label' && kind === 'label') || (tool === 'route' && kind === 'route') || (tool === 'region' && kind === 'region');
+  return (tool === 'label' && kind === 'label') || (tool === 'route' && kind === 'route') || (tool === 'region' && kind === 'region') || (tool === 'wand' && kind === 'region');
 }

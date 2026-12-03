@@ -303,42 +303,76 @@ function drawRegion(ctx: Ctx, r: RegionItem, W: number, H: number, s: number, pr
   ctx.restore();
 }
 
+/** Light or dark contrast colour for a hex colour. */
+function contrastOf(hex: string): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return '#ffffff';
+  const n = parseInt(m[1], 16);
+  const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  return lum > 0.55 ? '#000000' : '#ffffff';
+}
+
 /**
- * Scale bar in the bottom-left corner. `mapWidthPx` is how many pixels of `ctx` the full map
- * width occupies (differs from the canvas width on a zoomed view).
+ * Scale bar, styled by the project settings. `mapWidthPx` is how many pixels of `ctx` the full
+ * map width occupies (differs from the canvas width on a zoomed view).
  */
 export function drawScaleBar(ctx: Ctx, canvasW: number, canvasH: number, project: Project, mapWidthPx: number, s = 1): void {
-  const unit = resolveUnit(project.settings);
-  const bar = scaleBar(mapWidthPx, project.settings.radiusKm, unit, Math.min(canvasW * 0.18, 260 * Math.max(s, 0.6)));
+  const st = project.settings;
+  const unit = resolveUnit(st);
+  const k = Math.max(s, 0.6) * st.scaleSize;
+  const bar = scaleBar(mapWidthPx, st.radiusKm, unit, Math.min(canvasW * 0.35, 220 * k));
   if (!(bar.px > 0)) return;
-  const fs = Math.max(11, 13 * s);
-  const pad = 14 * Math.max(s, 0.8);
-  const h = Math.max(6, 7 * s);
-  const x = pad + 8;
-  const y = canvasH - pad - h - fs * 2.2;
+  const fs = Math.max(9, 13 * k);
+  const h = Math.max(4, 7 * k);
+  const pad = 10 * k;
+  const margin = 14 * Math.max(s, 0.8);
+  const boxW = bar.px + pad * 2 + fs * 3;
+  const boxH = h + fs * (st.scaleNote ? 3 : 1.9) + pad;
+  const left = st.scalePosition.endsWith('left');
+  const top = st.scalePosition.startsWith('top');
+  const bx = left ? margin : canvasW - margin - boxW;
+  const by = top ? margin : canvasH - margin - boxH;
+  const x = bx + pad;
+  const y = by + pad * 0.5 + fs * 1.3;
+  const color = st.scaleColor;
+  const alt = contrastOf(color);
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.setLineDash([]);
-  ctx.fillStyle = 'rgba(255,255,255,0.82)';
-  ctx.fillRect(x - 8, y - fs * 1.6, bar.px + 16 + fs * 4, h + fs * 3.6);
-  const segs = 4;
+  if (st.scaleBackground) {
+    ctx.fillStyle = alt === '#ffffff' ? 'rgba(255,255,255,0.82)' : 'rgba(0,0,0,0.6)';
+    ctx.fillRect(bx, by, boxW, boxH);
+  }
+  const segs = Math.max(1, Math.round(st.scaleSegments));
   for (let i = 0; i < segs; i++) {
-    ctx.fillStyle = i % 2 === 0 ? '#222' : '#fff';
+    ctx.fillStyle = i % 2 === 0 ? color : alt;
     ctx.fillRect(x + (bar.px / segs) * i, y, bar.px / segs, h);
   }
-  ctx.strokeStyle = '#222';
-  ctx.lineWidth = 1;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = Math.max(1, k * 0.8);
   ctx.strokeRect(x, y, bar.px, h);
-  ctx.fillStyle = '#222';
+  ctx.fillStyle = color;
+  // Without a background, a thin halo keeps the text legible on the map.
+  const text = (t: string, tx: number, ty: number) => {
+    if (!st.scaleBackground) {
+      ctx.strokeStyle = alt;
+      ctx.lineWidth = Math.max(2, fs * 0.25);
+      ctx.lineJoin = 'round';
+      ctx.strokeText(t, tx, ty);
+    }
+    ctx.fillText(t, tx, ty);
+  };
   ctx.font = `${fs}px system-ui, sans-serif`;
   ctx.textBaseline = 'bottom';
   ctx.textAlign = 'left';
-  ctx.fillText('0', x - 3, y - 3);
+  text('0', x - fs * 0.25, y - 3);
   ctx.textAlign = 'center';
-  ctx.fillText(bar.label, x + bar.px, y - 3);
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  ctx.font = `${fs * 0.8}px system-ui, sans-serif`;
-  ctx.fillText('Escala en el ecuador', x, y + h + 4);
+  text(bar.label, x + bar.px, y - 3);
+  if (st.scaleNote) {
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.font = `${fs * 0.8}px system-ui, sans-serif`;
+    text('Escala en el ecuador', x, y + h + 4);
+  }
   ctx.restore();
 }

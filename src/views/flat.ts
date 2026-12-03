@@ -132,12 +132,21 @@ export class FlatView implements MapView {
     return { u, v };
   }
 
-  uvToScreen(p: UV, refU?: number): XY | null {
+  uvToScreen(p: UV, refU?: number, copy = 0): XY | null {
     const ref = refU ?? p.u;
     // Copy of the map whose position of `ref` is closest to the screen centre.
     const cx = this.width / 2;
-    const k = this.mapW <= this.width ? 0 : Math.round((cx - (this.ox + ref * this.mapW)) / this.mapW);
-    return { x: this.ox + (p.u + k) * this.mapW, y: this.oy + p.v * (this.mapW / 2) };
+    const k = this.fitsWidth() ? 0 : Math.round((cx - (this.ox + ref * this.mapW)) / this.mapW);
+    return { x: this.ox + (p.u + k + copy) * this.mapW, y: this.oy + p.v * (this.mapW / 2) };
+  }
+
+  /** True when the whole map width is visible (no tiling). */
+  fitsWidth(): boolean {
+    return this.mapW <= this.width;
+  }
+
+  copies(): number[] {
+    return this.fitsWidth() ? [-1, 0, 1] : [0];
   }
 
   setNavigationEnabled(enabled: boolean): void {
@@ -179,7 +188,15 @@ export class FlatView implements MapView {
     else {
       for (let x = this.ox; x < this.width; x += this.mapW) ctx.drawImage(comp, x, this.oy, this.mapW, mapH);
     }
+    ctx.save();
+    if (this.fitsWidth()) {
+      // Paths that cross the map edge continue on the other side, never outside the map.
+      ctx.beginPath();
+      ctx.rect(this.ox, this.oy, this.mapW, mapH);
+      ctx.clip();
+    }
     this.overlay(ctx, this);
+    ctx.restore();
     const project = this.getProject();
     // drawScaleBar works in raw canvas pixels, so feed it device-pixel sizes.
     if (project.settings.showScale) drawScaleBar(ctx, this.width * dpr, this.height * dpr, project, this.mapW * dpr, dpr);

@@ -29,8 +29,8 @@ export interface FieldDef<T> {
   step?: number | 'any';
   options?: Array<[string, string]>;
   testid?: string;
-  /** Show value next to range inputs, formatted. */
-  format?: (v: number) => string;
+  /** Unit shown after the numeric box of a range (e.g. "°", "px"). */
+  unit?: string;
   title?: string;
 }
 
@@ -50,6 +50,7 @@ export function buildForm<T extends object>(
     const id = `f-${f.testid ?? f.key}-${Math.random().toString(36).slice(2, 7)}`;
     let input: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
     let readout: HTMLElement | null = null;
+    let exact: HTMLInputElement | null = null;
     if (f.type === 'select') {
       input = h('select', { id });
       for (const [value, label] of f.options ?? []) input.append(h('option', { value, text: label }));
@@ -65,7 +66,13 @@ export function buildForm<T extends object>(
       if (f.type === 'checkbox') input.checked = !!rec[f.key];
       else input.value = String(rec[f.key] ?? '');
       if (f.type === 'range') {
-        readout = h('span', { class: 'readout', text: f.format ? f.format(Number(rec[f.key])) : String(rec[f.key]) });
+        // Exact value box next to the slider: type a value or use the arrows / arrow keys.
+        exact = h('input', { type: 'number', class: 'exact', value: String(rec[f.key] ?? ''), title: f.label });
+        if (f.min !== undefined) exact.min = String(f.min);
+        if (f.max !== undefined) exact.max = String(f.max);
+        if (f.step !== undefined) exact.step = String(f.step);
+        if (f.testid) exact.dataset.testid = `${f.testid}-value`;
+        readout = h('span', { class: 'readout' }, exact, f.unit ? h('span', { class: 'unit', text: f.unit }) : null);
       }
     }
     if (f.testid) input.dataset.testid = f.testid;
@@ -81,9 +88,27 @@ export function buildForm<T extends object>(
       const v = read();
       if (typeof v === 'number' && !Number.isFinite(v)) return;
       rec[f.key] = v;
-      if (readout) readout.textContent = f.format ? f.format(Number(v)) : String(v);
+      if (exact && document.activeElement !== exact) exact.value = String(v);
       onInput(f.key, v);
     };
+    if (exact) {
+      const box = exact;
+      const fromBox = (commit: boolean) => {
+        let v = Number(box.value);
+        if (box.value === '' || !Number.isFinite(v)) return;
+        if (f.min !== undefined) v = Math.max(f.min, v);
+        if (f.max !== undefined) v = Math.min(f.max, v);
+        (input as HTMLInputElement).value = String(v);
+        rec[f.key] = v;
+        onInput(f.key, v);
+        if (commit) {
+          box.value = String(v);
+          onCommit(f.key);
+        }
+      };
+      box.addEventListener('input', () => fromBox(false));
+      box.addEventListener('change', () => fromBox(true));
+    }
     input.addEventListener('input', apply);
     input.addEventListener('change', () => {
       apply();

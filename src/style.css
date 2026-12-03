@@ -235,7 +235,8 @@ aside.right {
 .viewport[data-tool='label'] .view,
 .viewport[data-tool='route'] .view,
 .viewport[data-tool='region'] .view,
-.viewport[data-tool='measure'] .view {
+.viewport[data-tool='measure'] .view,
+.viewport[data-tool='wand'] .view {
   cursor: crosshair;
 }
 
@@ -501,4 +502,56 @@ kbd {
   main {
     grid-template-columns: 220px 1fr 270px;
   }
+}
+
+.readout {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.readout input.exact {
+  width: 62px;
+  padding: 2px 4px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.readout .unit {
+  color: var(--muted);
+  font-size: 11px;
+  min-width: 14px;
+}
+
+.wand-options[hidden] {
+  display: none;
+}
+
+.wand-options label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+input.exact {
+  width: 58px;
+  padding: 2px 4px;
+}
+
+.layer-opts {
+  gap: 3px;
+}
+
+.layer-opts input.exact {
+  width: 48px;
+  flex: none;
+}
+
+.layer-opts button.icon {
+  min-width: 22px;
+  padding: 2px 4px;
+}
+
+.layer-opts input[type='range'] {
+  min-width: 50px;
 }

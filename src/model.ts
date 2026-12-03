@@ -72,13 +72,26 @@ export interface Layer {
   items: Item[];
 }
 
+export type ScalePosition = 'bottom-left' | 'bottom-right' | 'top-left' | 'top-right';
+
 export interface Settings {
   radiusKm: number;
   unit: UnitId;
   customUnitName: string;
   customUnitKm: number;
   showScale: boolean;
+  /** White box behind the scale bar. */
+  scaleBackground: boolean;
+  scalePosition: ScalePosition;
+  /** Size multiplier of the scale bar. */
+  scaleSize: number;
+  scaleColor: string;
+  scaleSegments: number;
+  /** "Escala en el ecuador" caption. */
+  scaleNote: boolean;
 }
+
+export const SCALE_POSITIONS = ['bottom-left', 'bottom-right', 'top-left', 'top-right'] as const;
 
 export interface Project {
   version: 1;
@@ -106,7 +119,19 @@ export function uid(prefix = 'id'): string {
 }
 
 export function defaultSettings(): Settings {
-  return { radiusKm: 6371, unit: 'km', customUnitName: 'leguas', customUnitKm: 5.5727, showScale: true };
+  return {
+    radiusKm: 6371,
+    unit: 'km',
+    customUnitName: 'leguas',
+    customUnitKm: 5.5727,
+    showScale: true,
+    scaleBackground: true,
+    scalePosition: 'bottom-left',
+    scaleSize: 1,
+    scaleColor: '#222222',
+    scaleSegments: 4,
+    scaleNote: true,
+  };
 }
 
 export function createLayer(type: LayerType, name?: string): Layer {
@@ -185,10 +210,10 @@ export function newRoute(points: UV[], name = 'Ruta'): RouteItem {
     color: '#b3261e',
     width: 3,
     dash: 'dashed',
-    arrow: true,
-    showName: false,
-    showDistance: true,
-    showDuration: true,
+    arrow: false,
+    showName: true,
+    showDistance: false,
+    showDuration: false,
     mode: mode.id,
     kmPerDay: mode.kmPerDay,
   };
@@ -416,6 +441,12 @@ export function parseProject(input: unknown): Project {
       customUnitName: str(s.customUnitName, d.customUnitName),
       customUnitKm: num(s.customUnitKm, d.customUnitKm),
       showScale: bool(s.showScale, d.showScale),
+      scaleBackground: bool(s.scaleBackground, d.scaleBackground),
+      scalePosition: oneOf(s.scalePosition, SCALE_POSITIONS, d.scalePosition),
+      scaleSize: Math.min(4, Math.max(0.3, num(s.scaleSize, d.scaleSize))),
+      scaleColor: str(s.scaleColor, d.scaleColor),
+      scaleSegments: Math.round(Math.min(10, Math.max(1, num(s.scaleSegments, d.scaleSegments)))),
+      scaleNote: bool(s.scaleNote, d.scaleNote),
     },
   };
 }

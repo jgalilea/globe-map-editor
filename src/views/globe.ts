@@ -15,6 +15,11 @@ export interface GlobeSettings {
   atmosphereColor: string;
   stars: boolean;
   background: string;
+  /** Compass and N/S pole marks on the interactive view. */
+  showNorth: boolean;
+  /** Rotation axis through the poles (north half coloured). */
+  showAxis: boolean;
+  axisColor: string;
 }
 
 export function defaultGlobeSettings(): GlobeSettings {
@@ -27,6 +32,9 @@ export function defaultGlobeSettings(): GlobeSettings {
     atmosphereColor: '#6fb3ff',
     stars: true,
     background: '#05070d',
+    showNorth: true,
+    showAxis: false,
+    axisColor: '#ff5a4f',
   };
 }
 
@@ -108,6 +116,22 @@ export function buildGlobeScene(texture: THREE.Texture, camera: THREE.Camera): G
   const stars = makeStars();
   scene.add(stars);
 
+  // Rotation axis: lives in the tilt group, so it tilts with the planet but does not spin.
+  const axis = new THREE.Group();
+  const axisGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.45, 12);
+  const northMat = new THREE.MeshBasicMaterial({ color: '#ff5a4f' });
+  const southMat = new THREE.MeshBasicMaterial({ color: '#9fb3d1' });
+  const tipGeo = new THREE.ConeGeometry(0.03, 0.09, 16);
+  const north = new THREE.Mesh(axisGeo, northMat);
+  north.position.y = 1 + 0.45 / 2 - 0.02;
+  const tip = new THREE.Mesh(tipGeo, northMat);
+  tip.position.y = 1.45;
+  const south = new THREE.Mesh(axisGeo, southMat);
+  south.position.y = -(1 + 0.45 / 2 - 0.02);
+  axis.add(north, tip, south);
+  axis.visible = false;
+  tiltGroup.add(axis);
+
   const ambient = new THREE.AmbientLight(0xffffff, 0.55);
   scene.add(ambient);
   const sun = new THREE.DirectionalLight(0xffffff, 2.4);
@@ -126,6 +150,8 @@ export function buildGlobeScene(texture: THREE.Texture, camera: THREE.Camera): G
       atmosphere.visible = s.atmosphere;
       atmoMat.uniforms.glowColor.value.set(s.atmosphereColor);
       stars.visible = s.stars;
+      axis.visible = s.showAxis;
+      northMat.color.set(s.axisColor);
       scene.background = new THREE.Color(s.background);
     },
     dispose() {
@@ -136,6 +162,10 @@ export function buildGlobeScene(texture: THREE.Texture, camera: THREE.Camera): G
       atmosphere.geometry.dispose();
       stars.geometry.dispose();
       (stars.material as THREE.Material).dispose();
+      axisGeo.dispose();
+      tipGeo.dispose();
+      northMat.dispose();
+      southMat.dispose();
       camera.remove(sun);
     },
   };
@@ -252,7 +282,87 @@ export class GlobeView implements MapView {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.overlayCanvas.width, this.overlayCanvas.height);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (this.settings.showNorth) this.drawNorth(ctx);
     this.overlay(ctx, this);
+  }
+
+  /** Screen direction of north (unit vector) and where the poles are, if visible. */
+  northInfo(): { dir: XY | null; north: XY | null; south: XY | null } {
+    const centre = this.globe.sphere.localToWorld(new THREE.Vector3(0, 0, 0)).project(this.camera);
+    const poleWorld = this.globe.sphere.localToWorld(new THREE.Vector3(0, 1, 0));
+    const pole = poleWorld.clone().project(this.camera);
+    const dx = pole.x - centre.x;
+    const dy = -(pole.y - centre.y) * (this.element.clientHeight / Math.max(1, this.element.clientWidth));
+    const len = Math.hypot(dx, dy);
+    return {
+      dir: len < 1e-4 ? null : { x: dx / len, y: dy / len },
+      north: this.uvToScreen({ u: 0.5, v: 0 }),
+      south: this.uvToScreen({ u: 0.5, v: 1 }),
+    };
+  }
+
+  private drawNorth(ctx: CanvasRenderingContext2D): void {
+    const { dir, north, south } = this.northInfo();
+    const mark = (p: XY | null, text: string, color: string) => {
+      if (!p) return;
+      ctx.font = 'bold 13px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 10, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(10,14,22,0.75)';
+      ctx.fill();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = color;
+      ctx.fillText(text, p.x, p.y + 0.5);
+    };
+    ctx.save();
+    mark(north, 'N', '#ff6b5f');
+    mark(south, 'S', '#c9d6ea');
+    // Compass in the bottom-left corner pointing to the north pole.
+    const cx = 44;
+    const cy = this.element.clientHeight - 44;
+    const r = 28;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(10,14,22,0.75)';
+    ctx.fill();
+    ctx.strokeStyle = '#2a354c';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    if (dir) {
+      const px = -dir.y;
+      const py = dir.x;
+      const w = 6;
+      ctx.beginPath();
+      ctx.moveTo(cx + dir.x * (r - 9), cy + dir.y * (r - 9));
+      ctx.lineTo(cx + px * w, cy + py * w);
+      ctx.lineTo(cx - px * w, cy - py * w);
+      ctx.closePath();
+      ctx.fillStyle = '#ff5a4f';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(cx - dir.x * (r - 9), cy - dir.y * (r - 9));
+      ctx.lineTo(cx + px * w, cy + py * w);
+      ctx.lineTo(cx - px * w, cy - py * w);
+      ctx.closePath();
+      ctx.fillStyle = '#c9d6ea';
+      ctx.fill();
+      ctx.font = 'bold 11px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ff8a80';
+      ctx.fillText('N', cx + dir.x * (r + 9), cy + dir.y * (r + 9));
+    } else {
+      ctx.font = 'bold 14px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ff8a80';
+      ctx.fillText(north ? 'N' : 'S', cx, cy);
+    }
+    ctx.restore();
   }
 
   requestRender(): void {
@@ -276,6 +386,10 @@ export class GlobeView implements MapView {
     if (!hit) return null;
     const local = this.globe.sphere.worldToLocal(hit.point.clone());
     return sphereToUV(local.x, local.y, local.z);
+  }
+
+  copies(): number[] {
+    return [0];
   }
 
   uvToScreen(p: UV): XY | null {
