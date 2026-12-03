@@ -1,0 +1,187 @@
+import type { UV, XY } from '../geo';
+import type { Project } from '../model';
+import { drawScaleBar } from '../render';
+import type { MapView, OverlayDrawer } from './types';
+
+/** Flat (equirectangular) view with pan, zoom and horizontal wrap-around. */
+export class FlatView implements MapView {
+  readonly kind = 'flat' as const;
+  readonly element: HTMLElement;
+  readonly canvas: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  /** Screen pixels for the full map width. */
+  mapW = 1000;
+  /** Screen position of UV (0, 0). */
+  ox = 0;
+  oy = 0;
+  private navEnabled = true;
+  private active = true;
+  private frame = 0;
+  private drag: { x: number; y: number; ox: number; oy: number; id: number } | null = null;
+
+  constructor(
+    container: HTMLElement,
+    private getComposite: () => HTMLCanvasElement,
+    private getProject: () => Project,
+    private overlay: OverlayDrawer,
+  ) {
+    this.element = container;
+    this.canvas = document.createElement('canvas');
+    this.canvas.className = 'view-canvas';
+    this.canvas.dataset.testid = 'flat-canvas';
+    container.appendChild(this.canvas);
+    this.ctx = this.canvas.getContext('2d')!;
+    new ResizeObserver(() => this.resize()).observe(container);
+    this.canvas.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
+    this.canvas.addEventListener('pointerdown', (e) => this.onDown(e));
+    this.canvas.addEventListener('pointermove', (e) => this.onMove(e));
+    this.canvas.addEventListener('pointerup', (e) => this.onUp(e));
+    this.canvas.addEventListener('pointercancel', (e) => this.onUp(e));
+    this.resize();
+    this.fit();
+  }
+
+  private get dpr(): number {
+    return window.devicePixelRatio || 1;
+  }
+
+  private get width(): number {
+    return this.element.clientWidth;
+  }
+
+  private get height(): number {
+    return this.element.clientHeight;
+  }
+
+  private resize(): void {
+    const w = Math.max(1, this.width);
+    const h = Math.max(1, this.height);
+    this.canvas.width = Math.round(w * this.dpr);
+    this.canvas.height = Math.round(h * this.dpr);
+    this.canvas.style.width = `${w}px`;
+    this.canvas.style.height = `${h}px`;
+    this.requestRender();
+  }
+
+  fit(): void {
+    const w = Math.max(1, this.width);
+    const h = Math.max(1, this.height);
+    this.mapW = Math.min(w * 0.96, h * 0.96 * 2);
+    this.ox = (w - this.mapW) / 2;
+    this.oy = (h - this.mapW / 2) / 2;
+    this.requestRender();
+  }
+
+  zoomAt(x: number, y: number, factor: number): void {
+    const newW = Math.min(this.width * 40, Math.max(this.width * 0.3, this.mapW * factor));
+    const f = newW / this.mapW;
+    this.ox = x - (x - this.ox) * f;
+    this.oy = y - (y - this.oy) * f;
+    this.mapW = newW;
+    this.clampPan();
+    this.requestRender();
+  }
+
+  private clampPan(): void {
+    const mapH = this.mapW / 2;
+    const h = this.height;
+    if (mapH <= h) this.oy = (h - mapH) / 2;
+    else this.oy = Math.min(0, Math.max(h - mapH, this.oy));
+    // Keep ox in one period so coordinates stay small.
+    this.ox = ((this.ox % this.mapW) + this.mapW) % this.mapW - this.mapW;
+    if (this.mapW <= this.width) this.ox = (this.width - this.mapW) / 2;
+  }
+
+  private onWheel(e: WheelEvent): void {
+    e.preventDefault();
+    const r = this.canvas.getBoundingClientRect();
+    this.zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.0015));
+  }
+
+  private onDown(e: PointerEvent): void {
+    if (!this.navEnabled || e.button !== 0) return;
+    this.drag = { x: e.clientX, y: e.clientY, ox: this.ox, oy: this.oy, id: e.pointerId };
+  }
+
+  private onMove(e: PointerEvent): void {
+    if (!this.drag || e.pointerId !== this.drag.id) return;
+    if (!this.navEnabled) {
+      this.drag = null;
+      return;
+    }
+    this.ox = this.drag.ox + (e.clientX - this.drag.x);
+    this.oy = this.drag.oy + (e.clientY - this.drag.y);
+    if (this.mapW <= this.width) this.ox = this.drag.ox;
+    const period = this.mapW;
+    if (this.mapW > this.width) this.ox = ((this.ox % period) + period) % period - period;
+    const mapH = this.mapW / 2;
+    if (mapH <= this.height) this.oy = (this.height - mapH) / 2;
+    else this.oy = Math.min(0, Math.max(this.height - mapH, this.oy));
+    this.requestRender();
+  }
+
+  private onUp(e: PointerEvent): void {
+    if (this.drag && e.pointerId === this.drag.id) this.drag = null;
+  }
+
+  screenToUV(x: number, y: number): UV | null {
+    const u = (x - this.ox) / this.mapW;
+    const v = (y - this.oy) / (this.mapW / 2);
+    if (v < 0 || v > 1) return null;
+    if (this.mapW <= this.width && (u < 0 || u > 1)) return null;
+    return { u, v };
+  }
+
+  uvToScreen(p: UV, refU?: number): XY | null {
+    const ref = refU ?? p.u;
+    // Copy of the map whose position of `ref` is closest to the screen centre.
+    const cx = this.width / 2;
+    const k = this.mapW <= this.width ? 0 : Math.round((cx - (this.ox + ref * this.mapW)) / this.mapW);
+    return { x: this.ox + (p.u + k) * this.mapW, y: this.oy + p.v * (this.mapW / 2) };
+  }
+
+  setNavigationEnabled(enabled: boolean): void {
+    this.navEnabled = enabled;
+    if (!enabled) this.drag = null;
+  }
+
+  setActive(active: boolean): void {
+    this.active = active;
+    if (active) {
+      this.resize();
+      this.requestRender();
+    }
+  }
+
+  textureChanged(): void {
+    this.requestRender();
+  }
+
+  requestRender(): void {
+    if (this.frame || !this.active) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      this.draw();
+    });
+  }
+
+  draw(): void {
+    const ctx = this.ctx;
+    const dpr = this.dpr;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#0d1117';
+    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const comp = this.getComposite();
+    const mapH = this.mapW / 2;
+    ctx.imageSmoothingQuality = 'high';
+    if (this.mapW <= this.width) ctx.drawImage(comp, this.ox, this.oy, this.mapW, mapH);
+    else {
+      for (let x = this.ox; x < this.width; x += this.mapW) ctx.drawImage(comp, x, this.oy, this.mapW, mapH);
+    }
+    this.overlay(ctx, this);
+    const project = this.getProject();
+    // drawScaleBar works in raw canvas pixels, so feed it device-pixel sizes.
+    if (project.settings.showScale) drawScaleBar(ctx, this.width * dpr, this.height * dpr, project, this.mapW * dpr, dpr);
+  }
+}

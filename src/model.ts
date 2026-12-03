@@ -1,0 +1,448 @@
+import type { UV } from './geo';
+import type { UnitId } from './units';
+import { TRAVEL_MODES } from './units';
+
+export type LayerType = 'labels' | 'routes' | 'regions';
+export type Dash = 'solid' | 'dashed' | 'dotted';
+export type Marker = 'none' | 'dot' | 'star' | 'square' | 'castle';
+
+export interface LabelItem {
+  id: string;
+  kind: 'label';
+  u: number;
+  v: number;
+  text: string;
+  /** Font size in pixels on a 2048 px wide map (scaled with the map). */
+  size: number;
+  color: string;
+  halo: string;
+  font: string;
+  bold: boolean;
+  italic: boolean;
+  uppercase: boolean;
+  /** Letter spacing in pixels on a 2048 px wide map. */
+  spacing: number;
+  rotation: number;
+  marker: Marker;
+}
+
+export interface RouteItem {
+  id: string;
+  kind: 'route';
+  name: string;
+  points: UV[];
+  smooth: boolean;
+  color: string;
+  width: number;
+  dash: Dash;
+  arrow: boolean;
+  showName: boolean;
+  showDistance: boolean;
+  showDuration: boolean;
+  mode: string;
+  kmPerDay: number;
+}
+
+export interface RegionItem {
+  id: string;
+  kind: 'region';
+  name: string;
+  points: UV[];
+  smooth: boolean;
+  fill: string;
+  /** 0 = fully transparent (only the border is drawn). */
+  fillOpacity: number;
+  stroke: string;
+  strokeWidth: number;
+  dash: Dash;
+  showName: boolean;
+  showArea: boolean;
+  labelSize: number;
+  labelColor: string;
+}
+
+export type Item = LabelItem | RouteItem | RegionItem;
+
+export interface Layer {
+  id: string;
+  name: string;
+  type: LayerType;
+  visible: boolean;
+  opacity: number;
+  items: Item[];
+}
+
+export interface Settings {
+  radiusKm: number;
+  unit: UnitId;
+  customUnitName: string;
+  customUnitKm: number;
+  showScale: boolean;
+}
+
+export interface Project {
+  version: 1;
+  name: string;
+  layers: Layer[];
+  settings: Settings;
+}
+
+export const KIND_FOR_LAYER: Record<LayerType, Item['kind']> = {
+  labels: 'label',
+  routes: 'route',
+  regions: 'region',
+};
+
+export const LAYER_TYPE_NAMES: Record<LayerType, string> = {
+  labels: 'Nombres',
+  routes: 'Rutas',
+  regions: 'Regiones',
+};
+
+let counter = 0;
+export function uid(prefix = 'id'): string {
+  counter++;
+  return `${prefix}-${Date.now().toString(36)}-${counter.toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export function defaultSettings(): Settings {
+  return { radiusKm: 6371, unit: 'km', customUnitName: 'leguas', customUnitKm: 5.5727, showScale: true };
+}
+
+export function createLayer(type: LayerType, name?: string): Layer {
+  return { id: uid('layer'), name: name ?? LAYER_TYPE_NAMES[type], type, visible: true, opacity: 1, items: [] };
+}
+
+/** A new project with the default layer stack (bottom → top). */
+export function createProject(name = 'Mi mundo'): Project {
+  return {
+    version: 1,
+    name,
+    layers: [
+      createLayer('regions', 'Continentes'),
+      createLayer('regions', 'Regiones'),
+      createLayer('routes', 'Rutas'),
+      createLayer('labels', 'Nombres'),
+    ],
+    settings: defaultSettings(),
+  };
+}
+
+export type LabelPreset = 'continent' | 'region' | 'city' | 'capital' | 'sea';
+
+export const LABEL_PRESETS: Record<LabelPreset, { name: string; props: Partial<LabelItem> }> = {
+  continent: {
+    name: 'Continente',
+    props: { size: 46, uppercase: true, spacing: 10, bold: true, italic: false, marker: 'none', color: '#3b2a17', halo: '#f3e6c4' },
+  },
+  region: {
+    name: 'Región / reino',
+    props: { size: 26, uppercase: true, spacing: 4, bold: false, italic: false, marker: 'none', color: '#4a2f1a', halo: '#f3e6c4' },
+  },
+  city: {
+    name: 'Ciudad',
+    props: { size: 16, uppercase: false, spacing: 0, bold: false, italic: false, marker: 'dot', color: '#1e1e1e', halo: '#ffffff' },
+  },
+  capital: {
+    name: 'Capital',
+    props: { size: 19, uppercase: false, spacing: 0, bold: true, italic: false, marker: 'star', color: '#1e1e1e', halo: '#ffffff' },
+  },
+  sea: {
+    name: 'Mar / océano',
+    props: { size: 30, uppercase: false, spacing: 6, bold: false, italic: true, marker: 'none', color: '#d8ecff', halo: '#14324f' },
+  },
+};
+
+export function newLabel(u: number, v: number, text = 'Nuevo nombre', preset: LabelPreset = 'city'): LabelItem {
+  return {
+    id: uid('label'),
+    kind: 'label',
+    u,
+    v,
+    text,
+    size: 18,
+    color: '#1e1e1e',
+    halo: '#ffffff',
+    font: 'Georgia, serif',
+    bold: false,
+    italic: false,
+    uppercase: false,
+    spacing: 0,
+    rotation: 0,
+    marker: 'none',
+    ...LABEL_PRESETS[preset].props,
+  };
+}
+
+export function newRoute(points: UV[], name = 'Ruta'): RouteItem {
+  const mode = TRAVEL_MODES[1];
+  return {
+    id: uid('route'),
+    kind: 'route',
+    name,
+    points: points.map((p) => ({ u: p.u, v: p.v })),
+    smooth: true,
+    color: '#b3261e',
+    width: 3,
+    dash: 'dashed',
+    arrow: true,
+    showName: false,
+    showDistance: true,
+    showDuration: true,
+    mode: mode.id,
+    kmPerDay: mode.kmPerDay,
+  };
+}
+
+export function newRegion(points: UV[], name = 'Región', continent = false): RegionItem {
+  return {
+    id: uid('region'),
+    kind: 'region',
+    name,
+    points: points.map((p) => ({ u: p.u, v: p.v })),
+    smooth: false,
+    fill: continent ? '#c9a227' : '#2e7dd7',
+    fillOpacity: continent ? 0.15 : 0.3,
+    stroke: continent ? '#6b4f12' : '#1b4f8f',
+    strokeWidth: continent ? 3 : 2,
+    dash: continent ? 'solid' : 'dashed',
+    showName: true,
+    showArea: false,
+    labelSize: continent ? 34 : 22,
+    labelColor: '#ffffff',
+  };
+}
+
+export function findItem(project: Project, id: string): { layer: Layer; item: Item; index: number } | null {
+  for (const layer of project.layers) {
+    const index = layer.items.findIndex((i) => i.id === id);
+    if (index >= 0) return { layer, item: layer.items[index], index };
+  }
+  return null;
+}
+
+export function findLayer(project: Project, id: string): Layer | undefined {
+  return project.layers.find((l) => l.id === id);
+}
+
+/**
+ * Picks the layer a new item of `kind` goes into: the preferred layer if its type fits,
+ * otherwise the top-most layer of the right type (created if none exists).
+ */
+export function targetLayerFor(project: Project, kind: Item['kind'], preferredLayerId?: string | null): Layer {
+  const pref = preferredLayerId ? findLayer(project, preferredLayerId) : undefined;
+  if (pref && KIND_FOR_LAYER[pref.type] === kind) return pref;
+  for (let i = project.layers.length - 1; i >= 0; i--) {
+    if (KIND_FOR_LAYER[project.layers[i].type] === kind) return project.layers[i];
+  }
+  const type = (Object.keys(KIND_FOR_LAYER) as LayerType[]).find((t) => KIND_FOR_LAYER[t] === kind)!;
+  const layer = createLayer(type);
+  project.layers.push(layer);
+  return layer;
+}
+
+export function addItem(project: Project, item: Item, preferredLayerId?: string | null): Layer {
+  const layer = targetLayerFor(project, item.kind, preferredLayerId);
+  layer.items.push(item);
+  return layer;
+}
+
+export function removeItem(project: Project, id: string): boolean {
+  const found = findItem(project, id);
+  if (!found) return false;
+  found.layer.items.splice(found.index, 1);
+  return true;
+}
+
+export function removeLayer(project: Project, id: string): boolean {
+  const i = project.layers.findIndex((l) => l.id === id);
+  if (i < 0) return false;
+  project.layers.splice(i, 1);
+  return true;
+}
+
+/** Moves a layer up (+1, drawn later / on top) or down (-1). */
+export function moveLayer(project: Project, id: string, delta: number): boolean {
+  const i = project.layers.findIndex((l) => l.id === id);
+  const j = i + delta;
+  if (i < 0 || j < 0 || j >= project.layers.length) return false;
+  const [layer] = project.layers.splice(i, 1);
+  project.layers.splice(j, 0, layer);
+  return true;
+}
+
+/** Moves an item to another layer of a compatible type. */
+export function moveItemToLayer(project: Project, itemId: string, layerId: string): boolean {
+  const found = findItem(project, itemId);
+  const dest = findLayer(project, layerId);
+  if (!found || !dest || KIND_FOR_LAYER[dest.type] !== found.item.kind) return false;
+  found.layer.items.splice(found.index, 1);
+  dest.items.push(found.item);
+  return true;
+}
+
+export function itemName(item: Item): string {
+  return item.kind === 'label' ? item.text : item.name;
+}
+
+// ---------------------------------------------------------------- serialisation
+
+function isObj(x: unknown): x is Record<string, unknown> {
+  return typeof x === 'object' && x !== null && !Array.isArray(x);
+}
+
+function num(x: unknown, fallback: number): number {
+  return typeof x === 'number' && Number.isFinite(x) ? x : fallback;
+}
+
+function str(x: unknown, fallback: string): string {
+  return typeof x === 'string' ? x : fallback;
+}
+
+function bool(x: unknown, fallback: boolean): boolean {
+  return typeof x === 'boolean' ? x : fallback;
+}
+
+function oneOf<T extends string>(x: unknown, values: readonly T[], fallback: T): T {
+  return typeof x === 'string' && (values as readonly string[]).includes(x) ? (x as T) : fallback;
+}
+
+function parsePoints(x: unknown): UV[] {
+  if (!Array.isArray(x)) return [];
+  return x
+    .filter(isObj)
+    .map((p) => ({ u: num(p.u, NaN), v: num(p.v, NaN) }))
+    .filter((p) => Number.isFinite(p.u) && Number.isFinite(p.v));
+}
+
+const DASHES = ['solid', 'dashed', 'dotted'] as const;
+const MARKERS = ['none', 'dot', 'star', 'square', 'castle'] as const;
+
+function parseItem(raw: unknown): Item | null {
+  if (!isObj(raw)) return null;
+  const id = str(raw.id, uid('item'));
+  if (raw.kind === 'label') {
+    const d = newLabel(0, 0);
+    return {
+      ...d,
+      id,
+      u: num(raw.u, 0.5),
+      v: num(raw.v, 0.5),
+      text: str(raw.text, d.text),
+      size: num(raw.size, d.size),
+      color: str(raw.color, d.color),
+      halo: str(raw.halo, d.halo),
+      font: str(raw.font, d.font),
+      bold: bool(raw.bold, d.bold),
+      italic: bool(raw.italic, d.italic),
+      uppercase: bool(raw.uppercase, d.uppercase),
+      spacing: num(raw.spacing, d.spacing),
+      rotation: num(raw.rotation, 0),
+      marker: oneOf(raw.marker, MARKERS, d.marker),
+    };
+  }
+  if (raw.kind === 'route') {
+    const d = newRoute([]);
+    const points = parsePoints(raw.points);
+    if (points.length < 2) return null;
+    return {
+      ...d,
+      id,
+      points,
+      name: str(raw.name, d.name),
+      smooth: bool(raw.smooth, d.smooth),
+      color: str(raw.color, d.color),
+      width: num(raw.width, d.width),
+      dash: oneOf(raw.dash, DASHES, d.dash),
+      arrow: bool(raw.arrow, d.arrow),
+      showName: bool(raw.showName, d.showName),
+      showDistance: bool(raw.showDistance, d.showDistance),
+      showDuration: bool(raw.showDuration, d.showDuration),
+      mode: str(raw.mode, d.mode),
+      kmPerDay: num(raw.kmPerDay, d.kmPerDay),
+    };
+  }
+  if (raw.kind === 'region') {
+    const d = newRegion([]);
+    const points = parsePoints(raw.points);
+    if (points.length < 3) return null;
+    return {
+      ...d,
+      id,
+      points,
+      name: str(raw.name, d.name),
+      smooth: bool(raw.smooth, d.smooth),
+      fill: str(raw.fill, d.fill),
+      fillOpacity: Math.min(1, Math.max(0, num(raw.fillOpacity, d.fillOpacity))),
+      stroke: str(raw.stroke, d.stroke),
+      strokeWidth: num(raw.strokeWidth, d.strokeWidth),
+      dash: oneOf(raw.dash, DASHES, d.dash),
+      showName: bool(raw.showName, d.showName),
+      showArea: bool(raw.showArea, d.showArea),
+      labelSize: num(raw.labelSize, d.labelSize),
+      labelColor: str(raw.labelColor, d.labelColor),
+    };
+  }
+  return null;
+}
+
+/** Parses and sanitises project JSON (from a file or the undo history). Throws on garbage. */
+export function parseProject(input: unknown): Project {
+  const raw = typeof input === 'string' ? JSON.parse(input) : input;
+  if (!isObj(raw) || !Array.isArray(raw.layers)) throw new Error('El archivo no es un proyecto válido.');
+  const s = isObj(raw.settings) ? raw.settings : {};
+  const d = defaultSettings();
+  const layers: Layer[] = raw.layers.filter(isObj).map((l) => {
+    const type = oneOf(l.type, ['labels', 'routes', 'regions'] as const, 'labels');
+    const kind = KIND_FOR_LAYER[type];
+    return {
+      id: str(l.id, uid('layer')),
+      name: str(l.name, LAYER_TYPE_NAMES[type]),
+      type,
+      visible: bool(l.visible, true),
+      opacity: Math.min(1, Math.max(0, num(l.opacity, 1))),
+      items: (Array.isArray(l.items) ? l.items : [])
+        .map(parseItem)
+        .filter((i): i is Item => i !== null && i.kind === kind),
+    };
+  });
+  return {
+    version: 1,
+    name: str(raw.name, 'Mi mundo'),
+    layers,
+    settings: {
+      radiusKm: num(s.radiusKm, d.radiusKm) > 0 ? num(s.radiusKm, d.radiusKm) : d.radiusKm,
+      unit: oneOf(s.unit, ['km', 'mi', 'leguas', 'custom'] as const, d.unit),
+      customUnitName: str(s.customUnitName, d.customUnitName),
+      customUnitKm: num(s.customUnitKm, d.customUnitKm),
+      showScale: bool(s.showScale, d.showScale),
+    },
+  };
+}
+
+/** Saved-file format: the project plus the base map. */
+export interface ProjectFile {
+  app: 'globe-map-editor';
+  project: Project;
+  /** PNG/JPEG data URL of the uploaded map, or null for a generated one. */
+  image: string | null;
+  seed: number | null;
+}
+
+export function serializeProjectFile(project: Project, image: string | null, seed: number | null): string {
+  const file: ProjectFile = { app: 'globe-map-editor', project, image, seed };
+  return JSON.stringify(file);
+}
+
+export function parseProjectFile(text: string): ProjectFile {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new Error('El archivo no es JSON válido.');
+  }
+  if (!isObj(raw) || raw.app !== 'globe-map-editor') throw new Error('El archivo no es un proyecto de Globe Map Editor.');
+  const image = typeof raw.image === 'string' && raw.image.startsWith('data:image/') ? raw.image : null;
+  const seed = typeof raw.seed === 'number' ? raw.seed : null;
+  return { app: 'globe-map-editor', project: parseProject(raw.project), image, seed };
+}

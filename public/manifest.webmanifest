@@ -1,0 +1,12 @@
+{
+  "name": "Globe Map Editor",
+  "short_name": "Globe Map",
+  "description": "Convierte mapas de fantasía o ciencia ficción en planetas 3D editables.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f1420",
+  "theme_color": "#161d2c",
+  "lang": "es",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

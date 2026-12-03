@@ -1,0 +1,1062 @@
+import { Editor, type EditorHost, type Tool } from './editor';
+import type { UV } from './geo';
+import { pathLength, polygonArea, uvToLatLon } from './geo';
+import { History } from './history';
+import type { LabelItem, Layer, LayerType, Project, RegionItem, RouteItem } from './model';
+import {
+  KIND_FOR_LAYER,
+  addItem,
+  LABEL_PRESETS,
+  LAYER_TYPE_NAMES,
+  createLayer,
+  createProject,
+  findItem,
+  findLayer,
+  itemName,
+  moveItemToLayer,
+  moveLayer,
+  newRoute,
+  parseProject,
+  parseProjectFile,
+  removeLayer,
+  serializeProjectFile,
+  type LabelPreset,
+} from './model';
+import { generatePlanetCanvas } from './procedural';
+import { renderComposite } from './render';
+import { buildForm, download, h, slugify, type FieldDef } from './dom';
+import { TRAVEL_MODES, formatArea, formatDistance, formatDuration, formatNumber, resolveUnit, travelDays } from './units';
+import { FlatView } from './views/flat';
+import { GlobeView, defaultGlobeSettings as defaultGlobe, type GlobeSettings } from './views/globe';
+import type { MapView } from './views/types';
+import { createGlobeGif, type GifOptions } from './gif';
+import { gifPlan } from './gif-plan';
+
+const MAX_WORKING_WIDTH = 4096;
+const MAX_EXPORT_WIDTH = 8192;
+
+const TOOLS: Array<{ id: Tool; name: string; key: string; icon: string }> = [
+  { id: 'select', name: 'Seleccionar', key: 'v', icon: '➤' },
+  { id: 'label', name: 'Nombre', key: 't', icon: 'T' },
+  { id: 'route', name: 'Ruta', key: 'r', icon: '〰' },
+  { id: 'region', name: 'Región', key: 'g', icon: '⬠' },
+  { id: 'measure', name: 'Medir', key: 'm', icon: '📏' },
+];
+
+const HINTS: Record<Tool, string> = {
+  select:
+    'Clic para seleccionar. Arrastra los puntos para editar y los puntos intermedios ◦ para añadir giros. Alt+clic borra un punto. Arrastra el fondo para mover la vista.',
+  label: 'Clic en el mapa para colocar un nombre (elige el tipo arriba). Luego escribe el texto en el panel de propiedades.',
+  route: 'Clic para añadir puntos. Doble clic, Intro o clic derecho para terminar. Esc cancela.',
+  region: 'Clic para añadir vértices. Clic en el primer punto, doble clic o Intro para cerrar. Esc cancela.',
+  measure: 'Clic para medir distancias entre puntos (también el área encerrada). Esc borra la medición.',
+};
+
+export class App implements EditorHost {
+  project: Project = createProject();
+  activeLayerId: string | null = null;
+  readonly editor: Editor;
+  readonly history: History;
+  readonly composite: HTMLCanvasElement;
+  private compositeCtx: CanvasRenderingContext2D;
+  baseImage: CanvasImageSource | null = null;
+  baseImageSize = { w: 2048, h: 1024 };
+  baseImageDataUrl: string | null = null;
+  seed: number | null = null;
+  flat!: FlatView;
+  globe: GlobeView | null = null;
+  view: 'flat' | 'globe' = 'flat';
+  gifOptions: GifOptions = { size: 400, fps: 20, speed: 30, tilt: 23.5, elevation: 15 };
+  lastGif: Blob | null = null;
+  private renderQueued = 0;
+  private els: Record<string, HTMLElement> = {};
+
+  constructor(private root: HTMLElement) {
+    this.composite = document.createElement('canvas');
+    this.composite.width = 2048;
+    this.composite.height = 1024;
+    this.compositeCtx = this.composite.getContext('2d')!;
+    this.editor = new Editor(this);
+    this.activeLayerId = this.project.layers[this.project.layers.length - 1].id;
+    this.history = new History(this.snapshot());
+    this.buildLayout();
+    this.generatePlanet(7);
+    this.refreshAll();
+  }
+
+  // ---------------------------------------------------------------- host API
+
+  compositeWidth(): number {
+    return this.composite.width;
+  }
+
+  changed(): void {
+    if (this.renderQueued) return;
+    this.renderQueued = requestAnimationFrame(() => {
+      this.renderQueued = 0;
+      this.renderCompositeNow();
+      this.refreshInfo();
+    });
+  }
+
+  commit(): void {
+    if (this.renderQueued) {
+      cancelAnimationFrame(this.renderQueued);
+      this.renderQueued = 0;
+    }
+    this.renderCompositeNow();
+    this.history.push(this.snapshot());
+    this.refreshLayers();
+    this.refreshInfo();
+    this.refreshToolbar();
+  }
+
+  selectionChanged(): void {
+    this.refreshLayers();
+    this.refreshProps();
+  }
+
+  toolChanged(): void {
+    this.refreshToolbar();
+  }
+
+  measureChanged(): void {
+    this.refreshMeasure();
+  }
+
+  cursorMoved(uv: UV | null): void {
+    const el = this.els.status;
+    if (!el) return;
+    if (!uv) {
+      el.textContent = '—';
+      return;
+    }
+    const ll = uvToLatLon({ u: ((uv.u % 1) + 1) % 1, v: uv.v });
+    const lat = `${formatNumber(Math.abs(ll.lat), 2)}° ${ll.lat >= 0 ? 'N' : 'S'}`;
+    const lon = `${formatNumber(Math.abs(ll.lon), 2)}° ${ll.lon >= 0 ? 'E' : 'O'}`;
+    el.textContent = `${lat}  ${lon}`;
+  }
+
+  redrawOverlay(): void {
+    this.activeView().requestRender();
+  }
+
+  // ---------------------------------------------------------------- state
+
+  snapshot(): string {
+    return JSON.stringify(this.project);
+  }
+
+  private restore(state: string): void {
+    this.project = parseProject(state);
+    if (this.editor.selectedId && !findItem(this.project, this.editor.selectedId)) this.editor.selectedId = null;
+    if (!this.activeLayerId || !findLayer(this.project, this.activeLayerId)) {
+      this.activeLayerId = this.project.layers[this.project.layers.length - 1]?.id ?? null;
+    }
+    this.renderCompositeNow();
+    this.refreshAll();
+  }
+
+  undo(): void {
+    const s = this.history.undo();
+    if (s) this.restore(s);
+  }
+
+  redo(): void {
+    const s = this.history.redo();
+    if (s) this.restore(s);
+  }
+
+  activeView(): MapView {
+    return this.view === 'globe' && this.globe ? this.globe : this.flat;
+  }
+
+  private workingSize(w: number): { w: number; h: number } {
+    const maxTex = this.globe?.maxTextureSize ?? 4096;
+    const width = Math.max(512, Math.min(MAX_WORKING_WIDTH, maxTex, w));
+    return { w: width, h: Math.round(width / 2) };
+  }
+
+  private resizeComposite(): void {
+    const { w, h } = this.workingSize(this.baseImageSize.w);
+    if (this.composite.width !== w || this.composite.height !== h) {
+      this.composite.width = w;
+      this.composite.height = h;
+      if (this.globe) {
+        // Size change needs a fresh GPU texture.
+        this.globe.texture.dispose();
+      }
+    }
+  }
+
+  renderCompositeNow(): void {
+    renderComposite(this.compositeCtx, {
+      width: this.composite.width,
+      height: this.composite.height,
+      image: this.baseImage,
+      project: this.project,
+    });
+    this.flat?.textureChanged();
+    this.globe?.textureChanged();
+  }
+
+  /** Full-resolution map with every visible layer (and the scale bar), as PNG. */
+  exportMapCanvas(maxWidth = MAX_EXPORT_WIDTH): HTMLCanvasElement {
+    const w = Math.max(1024, Math.min(maxWidth, this.baseImageSize.w));
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = Math.round(w / 2);
+    renderComposite(canvas.getContext('2d')!, {
+      width: canvas.width,
+      height: canvas.height,
+      image: this.baseImage,
+      project: this.project,
+      includeScale: true,
+    });
+    return canvas;
+  }
+
+  async exportMapPng(): Promise<void> {
+    const canvas = this.exportMapCanvas();
+    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'));
+    if (blob) download(blob, `${slugify(this.project.name)}-mapa.png`);
+  }
+
+  exportGlobePng(): void {
+    const globe = this.ensureGlobe();
+    globe.renderNow();
+    download(globe.snapshot(), `${slugify(this.project.name)}-globo.png`);
+  }
+
+  saveProject(): void {
+    const json = serializeProjectFile(this.project, this.baseImageDataUrl, this.seed);
+    download(new Blob([json], { type: 'application/json' }), `${slugify(this.project.name)}.globe.json`);
+  }
+
+  async openProjectText(text: string): Promise<void> {
+    const file = parseProjectFile(text);
+    if (file.image) await this.loadImageUrl(file.image, false);
+    else this.generatePlanet(file.seed ?? 7, false);
+    this.project = file.project;
+    this.editor.selectedId = null;
+    this.activeLayerId = this.project.layers[this.project.layers.length - 1]?.id ?? null;
+    this.history.reset(this.snapshot());
+    this.renderCompositeNow();
+    this.refreshAll();
+    this.toast('Proyecto cargado.');
+  }
+
+  generatePlanet(seed: number, reset = true): void {
+    const canvas = generatePlanetCanvas(1024, 512, seed);
+    this.baseImage = canvas;
+    this.baseImageSize = { w: 2048, h: 1024 };
+    this.baseImageDataUrl = null;
+    this.seed = seed;
+    this.resizeComposite();
+    if (reset) this.renderCompositeNow();
+  }
+
+  loadImageUrl(url: string, notify = true): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        this.baseImage = img;
+        this.baseImageSize = { w: img.naturalWidth, h: img.naturalHeight };
+        this.baseImageDataUrl = url.startsWith('data:') ? url : null;
+        this.seed = null;
+        this.resizeComposite();
+        this.renderCompositeNow();
+        this.flat.fit();
+        const ratio = img.naturalWidth / img.naturalHeight;
+        if (notify) {
+          if (Math.abs(ratio - 2) > 0.05) {
+            this.toast(
+              `Imagen cargada (${img.naturalWidth}×${img.naturalHeight}). Se ha adaptado a proporción 2:1 (equirectangular) para envolver el planeta.`,
+            );
+          } else this.toast(`Imagen cargada (${img.naturalWidth}×${img.naturalHeight}).`);
+        }
+        resolve();
+      };
+      img.onerror = () => reject(new Error('No se pudo leer la imagen.'));
+      img.src = url;
+    });
+  }
+
+  async loadImageFile(file: File): Promise<void> {
+    if (!file.type.startsWith('image/')) {
+      if (file.name.endsWith('.json')) return this.openProjectText(await file.text());
+      this.toast('El archivo no es una imagen.', true);
+      return;
+    }
+    const url = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+    await this.loadImageUrl(url);
+    if (this.project.name === 'Mi mundo') {
+      this.project.name = file.name.replace(/\.[^.]+$/, '') || 'Mi mundo';
+      (this.els.projectName as HTMLInputElement).value = this.project.name;
+    }
+  }
+
+  ensureGlobe(): GlobeView {
+    if (!this.globe) {
+      this.globe = new GlobeView(this.els.globeView, this.composite, (ctx, view) => this.editor.drawOverlay(ctx, view));
+      this.editor.attach(this.globe);
+      this.resizeComposite();
+      this.renderCompositeNow();
+    }
+    return this.globe;
+  }
+
+  setView(view: 'flat' | 'globe'): void {
+    if (view === 'globe') {
+      try {
+        this.ensureGlobe();
+      } catch (err) {
+        this.toast(`No se pudo iniciar WebGL: ${(err as Error).message}`, true);
+        return;
+      }
+    }
+    this.view = view;
+    this.els.flatView.hidden = view !== 'flat';
+    this.els.globeView.hidden = view !== 'globe';
+    this.flat.setActive(view === 'flat');
+    this.globe?.setActive(view === 'globe');
+    this.root.dataset.view = view;
+    this.refreshToolbar();
+  }
+
+  setActiveLayer(id: string): void {
+    this.activeLayerId = id;
+    this.refreshLayers();
+  }
+
+  addLayer(type: LayerType): Layer {
+    const n = this.project.layers.filter((l) => l.type === type).length + 1;
+    const layer = createLayer(type, `${LAYER_TYPE_NAMES[type]} ${n}`);
+    this.project.layers.push(layer);
+    this.activeLayerId = layer.id;
+    this.commit();
+    return layer;
+  }
+
+  toast(message: string, error = false): void {
+    const t = h('div', { class: `toast${error ? ' error' : ''}`, text: message, testid: 'toast', role: 'status' });
+    document.body.append(t);
+    setTimeout(() => t.remove(), 4500);
+  }
+
+  // ---------------------------------------------------------------- layout
+
+  private buildLayout(): void {
+    const fileInput = h('input', { type: 'file', accept: 'image/*,.json', hidden: true, testid: 'file-input' });
+    fileInput.addEventListener('change', async () => {
+      const f = fileInput.files?.[0];
+      fileInput.value = '';
+      if (f) await this.loadImageFile(f).catch((e: Error) => this.toast(e.message, true));
+    });
+    const projectInput = h('input', { type: 'file', accept: '.json,application/json', hidden: true, testid: 'project-input' });
+    projectInput.addEventListener('change', async () => {
+      const f = projectInput.files?.[0];
+      projectInput.value = '';
+      if (f) await this.openProjectText(await f.text()).catch((e: Error) => this.toast(e.message, true));
+    });
+
+    const projectName = h('input', { type: 'text', class: 'project-name', value: this.project.name, testid: 'project-name', title: 'Nombre del mundo' });
+    projectName.addEventListener('change', () => {
+      this.project.name = projectName.value.trim() || 'Mi mundo';
+      this.commit();
+    });
+    this.els.projectName = projectName;
+
+    const toolButtons = TOOLS.map((t) =>
+      h('button', {
+        testid: `tool-${t.id}`,
+        title: `${t.name} (${t.key.toUpperCase()})`,
+        onclick: () => this.editor.setTool(t.id),
+        'data-tool': t.id,
+      }, `${t.icon} ${t.name}`),
+    );
+    this.els.tools = h('div', { class: 'group' }, ...toolButtons);
+
+    const presetSelect = h('select', { testid: 'label-preset', title: 'Tipo de nombre' });
+    for (const [id, p] of Object.entries(LABEL_PRESETS)) presetSelect.append(h('option', { value: id, text: p.name }));
+    presetSelect.value = this.editor.labelPreset;
+    presetSelect.addEventListener('change', () => (this.editor.labelPreset = presetSelect.value as LabelPreset));
+    this.els.presetSelect = presetSelect;
+
+    this.els.undo = h('button', { class: 'icon', title: 'Deshacer (Ctrl+Z)', testid: 'undo', onclick: () => this.undo() }, '↶');
+    this.els.redo = h('button', { class: 'icon', title: 'Rehacer (Ctrl+Y)', testid: 'redo', onclick: () => this.redo() }, '↷');
+    this.els.btnFlat = h('button', { testid: 'view-flat', onclick: () => this.setView('flat') }, '🗺 Plano');
+    this.els.btnGlobe = h('button', { testid: 'view-globe', onclick: () => this.setView('globe') }, '🌍 Globo');
+
+    const topbar = h(
+      'header',
+      { class: 'topbar' },
+      h('div', { class: 'brand' }, '🌍 Globe Map Editor'),
+      projectName,
+      h(
+        'div',
+        { class: 'group' },
+        h('button', { class: 'primary', testid: 'upload', onclick: () => fileInput.click(), title: 'Subir un mapa equirectangular (proporción 2:1)' }, '⬆ Subir mapa'),
+        h('button', { testid: 'random-planet', title: 'Generar un planeta aleatorio', onclick: () => this.randomPlanet() }, '🎲 Aleatorio'),
+        fileInput,
+        projectInput,
+      ),
+      h('div', { class: 'sep' }),
+      h('div', { class: 'group' }, this.els.btnFlat, this.els.btnGlobe),
+      h('div', { class: 'sep' }),
+      this.els.tools,
+      presetSelect,
+      h('div', { class: 'sep' }),
+      h('div', { class: 'group' }, this.els.undo, this.els.redo),
+      h('div', { class: 'spacer' }),
+      h(
+        'div',
+        { class: 'group' },
+        h('button', { testid: 'export-map', title: 'Descargar el mapa plano con todas las capas visibles', onclick: () => this.exportMapPng() }, '⬇ Mapa PNG'),
+        h('button', { testid: 'export-globe', title: 'Descargar la vista actual del globo', onclick: () => this.exportGlobePng() }, '⬇ Globo PNG'),
+        h('button', { testid: 'save-project', title: 'Guardar proyecto (.json)', onclick: () => this.saveProject() }, '💾 Guardar'),
+        h('button', { testid: 'open-project', title: 'Abrir proyecto (.json)', onclick: () => projectInput.click() }, '📂 Abrir'),
+      ),
+    );
+
+    // Viewport
+    const flatView = h('div', { class: 'view', testid: 'flat-view' });
+    const globeView = h('div', { class: 'view', testid: 'globe-view', hidden: true });
+    this.els.flatView = flatView;
+    this.els.globeView = globeView;
+    this.els.hint = h('div', { class: 'hint', testid: 'hint' });
+    this.els.status = h('div', { class: 'statusbar', testid: 'status' }, '—');
+    const viewport = h(
+      'section',
+      { class: 'viewport', testid: 'viewport' },
+      flatView,
+      globeView,
+      this.els.hint,
+      h('div', { class: 'view-buttons' }, h('button', { title: 'Encajar / restablecer vista', testid: 'fit-view', onclick: () => this.fitView() }, '⤢')),
+      this.els.status,
+      h('div', { class: 'drop-overlay' }, 'Suelta aquí la imagen del mapa o un proyecto .json'),
+    );
+    this.els.viewport = viewport;
+    viewport.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      viewport.classList.add('dragging');
+    });
+    viewport.addEventListener('dragleave', () => viewport.classList.remove('dragging'));
+    viewport.addEventListener('drop', (e) => {
+      e.preventDefault();
+      viewport.classList.remove('dragging');
+      const f = e.dataTransfer?.files?.[0];
+      if (f) this.loadImageFile(f).catch((err: Error) => this.toast(err.message, true));
+    });
+
+    // Sidebars
+    this.els.layers = h('div', { class: 'layers', testid: 'layers' });
+    const addType = h('select', { testid: 'new-layer-type' });
+    (['labels', 'routes', 'regions'] as LayerType[]).forEach((t) => addType.append(h('option', { value: t, text: LAYER_TYPE_NAMES[t] })));
+    const left = h(
+      'aside',
+      { class: 'left' },
+      panel('Capas', true, this.els.layers, h('div', { class: 'add-layer' }, addType, h('button', { testid: 'add-layer', onclick: () => this.addLayer(addType.value as LayerType) }, '+ Capa')), h('p', { class: 'muted small', text: 'Las capas de arriba se dibujan encima. Los elementos nuevos van a la capa activa si es del tipo adecuado.' })),
+      panel('Ayuda', false, h('div', { class: 'small muted' }, ...helpLines())),
+    );
+
+    this.els.props = h('div', { testid: 'props' });
+    this.els.measure = h('div', { testid: 'measure' });
+    this.els.scale = h('div', { testid: 'scale' });
+    this.els.globeSettings = h('div', { testid: 'globe-settings' });
+    this.els.gif = h('div', { testid: 'gif' });
+    const right = h(
+      'aside',
+      { class: 'right' },
+      panel('Propiedades', true, this.els.props),
+      panel('Medir distancias', true, this.els.measure),
+      panel('Escala y unidades', true, this.els.scale),
+      panel('Globo', false, this.els.globeSettings),
+      panel('Animación GIF', false, this.els.gif),
+    );
+
+    this.root.append(topbar, h('main', {}, left, viewport, right));
+
+    this.flat = new FlatView(flatView, () => this.composite, () => this.project, (ctx, view) => this.editor.drawOverlay(ctx, view));
+    this.editor.attach(this.flat);
+    this.flat.setActive(true);
+    this.root.dataset.view = 'flat';
+
+    window.addEventListener('keydown', (e) => this.onKey(e));
+  }
+
+  private fitView(): void {
+    if (this.view === 'globe') this.globe?.resetView();
+    else this.flat.fit();
+  }
+
+  randomPlanet(): void {
+    const seed = Math.floor(Math.random() * 1e6);
+    this.generatePlanet(seed);
+    this.toast(`Planeta aleatorio generado (semilla ${seed}).`);
+  }
+
+  private onKey(e: KeyboardEvent): void {
+    const target = e.target as HTMLElement;
+    const typing = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === 'z' && !typing) {
+      e.preventDefault();
+      if (e.shiftKey) this.redo();
+      else this.undo();
+      return;
+    }
+    if (mod && e.key.toLowerCase() === 'y' && !typing) {
+      e.preventDefault();
+      this.redo();
+      return;
+    }
+    if (typing) {
+      if (e.key === 'Escape') target.blur();
+      return;
+    }
+    if (mod || e.altKey) return;
+    const tool = TOOLS.find((t) => t.key === e.key.toLowerCase());
+    if (tool) {
+      this.editor.setTool(tool.id);
+      return;
+    }
+    switch (e.key) {
+      case 'Escape':
+        this.editor.escape();
+        break;
+      case 'Enter':
+        this.editor.finishDrawing();
+        break;
+      case 'Delete':
+      case 'Backspace':
+        if (this.editor.deleteSelected()) e.preventDefault();
+        break;
+    }
+  }
+
+  // ---------------------------------------------------------------- refresh
+
+  refreshAll(): void {
+    (this.els.projectName as HTMLInputElement).value = this.project.name;
+    this.refreshToolbar();
+    this.refreshLayers();
+    this.refreshProps();
+    this.refreshMeasure();
+    this.refreshScale();
+    this.refreshGlobeSettings();
+    this.refreshGif();
+    this.redrawOverlay();
+  }
+
+  refreshToolbar(): void {
+    for (const b of this.els.tools.querySelectorAll('button')) b.classList.toggle('active', b.dataset.tool === this.editor.tool);
+    this.els.presetSelect.hidden = this.editor.tool !== 'label';
+    (this.els.undo as HTMLButtonElement).disabled = !this.history.canUndo;
+    (this.els.redo as HTMLButtonElement).disabled = !this.history.canRedo;
+    this.els.btnFlat.classList.toggle('active', this.view === 'flat');
+    this.els.btnGlobe.classList.toggle('active', this.view === 'globe');
+    this.els.hint.textContent = HINTS[this.editor.tool];
+    this.els.viewport.dataset.tool = this.editor.tool;
+  }
+
+  refreshLayers(): void {
+    const box = this.els.layers;
+    box.replaceChildren();
+    const layers = [...this.project.layers].reverse();
+    for (const layer of layers) {
+      const visible = h('input', { type: 'checkbox', checked: layer.visible, title: 'Visible', testid: 'layer-visible' });
+      visible.addEventListener('click', (e) => e.stopPropagation());
+      visible.addEventListener('change', () => {
+        layer.visible = visible.checked;
+        this.commit();
+      });
+      const name = h('input', { type: 'text', value: layer.name, testid: 'layer-name' });
+      name.addEventListener('change', () => {
+        layer.name = name.value.trim() || LAYER_TYPE_NAMES[layer.type];
+        this.commit();
+      });
+      const opacity = h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: String(layer.opacity), title: 'Opacidad', testid: 'layer-opacity' });
+      opacity.addEventListener('input', () => {
+        layer.opacity = Number(opacity.value);
+        this.changed();
+      });
+      opacity.addEventListener('change', () => this.commit());
+      const stop = (fn: () => void) => (e: Event) => {
+        e.stopPropagation();
+        fn();
+      };
+      const head = h(
+        'div',
+        { class: 'layer-head', onclick: () => this.setActiveLayer(layer.id) },
+        visible,
+        name,
+        h('span', { class: 'layer-type', text: `${LAYER_TYPE_NAMES[layer.type]} · ${layer.items.length}` }),
+      );
+      const opts = h(
+        'div',
+        { class: 'layer-opts' },
+        h('span', { class: 'muted small', text: 'Opacidad' }),
+        opacity,
+        h('button', { class: 'icon', title: 'Subir capa', testid: 'layer-up', onclick: stop(() => moveLayer(this.project, layer.id, 1) && this.commit()) }, '↑'),
+        h('button', { class: 'icon', title: 'Bajar capa', testid: 'layer-down', onclick: stop(() => moveLayer(this.project, layer.id, -1) && this.commit()) }, '↓'),
+        h('button', {
+          class: 'icon danger',
+          title: 'Eliminar capa',
+          testid: 'layer-delete',
+          onclick: stop(() => {
+            if (layer.items.length && !confirm(`¿Eliminar la capa «${layer.name}» y sus ${layer.items.length} elementos?`)) return;
+            removeLayer(this.project, layer.id);
+            if (this.editor.selectedId && !findItem(this.project, this.editor.selectedId)) this.editor.select(null);
+            if (this.activeLayerId === layer.id) this.activeLayerId = this.project.layers[this.project.layers.length - 1]?.id ?? null;
+            this.commit();
+            this.refreshProps();
+          }),
+        }, '✕'),
+      );
+      const items = h('ul', { class: 'items' });
+      for (const item of [...layer.items].reverse()) {
+        items.append(
+          h('li', {
+            class: item.id === this.editor.selectedId ? 'selected' : '',
+            text: `${item.kind === 'label' ? 'T' : item.kind === 'route' ? '〰' : '⬠'} ${itemName(item) || '(sin nombre)'}`,
+            testid: 'layer-item',
+            onclick: () => {
+              this.editor.setTool('select');
+              this.editor.select(item.id);
+            },
+          }),
+        );
+      }
+      box.append(
+        h(
+          'div',
+          { class: `layer${layer.id === this.activeLayerId ? ' active' : ''}`, testid: 'layer', 'data-layer-id': layer.id, 'data-layer-type': layer.type },
+          head,
+          opts,
+          layer.items.length ? items : null,
+        ),
+      );
+    }
+  }
+
+  private itemFormCommit = () => this.commit();
+
+  refreshProps(): void {
+    const box = this.els.props;
+    box.replaceChildren();
+    const found = this.editor.selectedId ? findItem(this.project, this.editor.selectedId) : null;
+    if (!found) {
+      box.append(h('p', { class: 'muted', text: 'Selecciona un elemento del mapa o de la lista de capas para editarlo. Usa las herramientas de la barra superior para crear nombres, rutas y regiones.' }));
+      return;
+    }
+    const { item, layer } = found;
+    const live = () => this.changed();
+    if (item.kind === 'label') box.append(this.labelForm(item, live));
+    else if (item.kind === 'route') box.append(this.routeForm(item, live));
+    else box.append(this.regionForm(item, live));
+    this.els.itemInfo = h('div', { class: 'info', testid: 'item-info' });
+    box.append(this.els.itemInfo);
+    this.refreshInfo();
+
+    const compatible = this.project.layers.filter((l) => KIND_FOR_LAYER[l.type] === item.kind);
+    const move = h('select', { testid: 'item-layer' });
+    compatible.forEach((l) => move.append(h('option', { value: l.id, text: l.name })));
+    move.value = layer.id;
+    move.addEventListener('change', () => {
+      moveItemToLayer(this.project, item.id, move.value);
+      this.activeLayerId = move.value;
+      this.commit();
+    });
+    box.append(
+      h('div', { class: 'row' }, h('span', { class: 'muted', text: 'Capa' }), move),
+      h('div', { class: 'row' }, h('button', { class: 'danger', testid: 'delete-item', onclick: () => this.editor.deleteSelected() }, '🗑 Eliminar'), h('button', { onclick: () => this.editor.select(null) }, 'Deseleccionar')),
+    );
+  }
+
+  private labelForm(item: LabelItem, live: () => void): HTMLElement {
+    const fields: FieldDef<LabelItem>[] = [
+      { key: 'text', label: 'Texto', type: 'text', testid: 'label-text' },
+      {
+        key: 'font',
+        label: 'Fuente',
+        type: 'select',
+        options: [
+          ['Georgia, serif', 'Georgia (serif)'],
+          ["'Palatino Linotype', 'Book Antiqua', Palatino, serif", 'Palatino'],
+          ["'Times New Roman', serif", 'Times'],
+          ["'Trebuchet MS', system-ui, sans-serif", 'Sans'],
+          ["'Courier New', monospace", 'Monoespaciada'],
+          ["Papyrus, fantasy, 'Segoe Script', cursive", 'Fantasía'],
+          ["'Orbitron', 'Eurostile', 'Bank Gothic', 'Arial Black', sans-serif", 'Sci-fi'],
+        ],
+      },
+      { key: 'size', label: 'Tamaño', type: 'range', min: 6, max: 140, step: 1, testid: 'label-size' },
+      { key: 'color', label: 'Color', type: 'color', testid: 'label-color' },
+      { key: 'halo', label: 'Contorno', type: 'color' },
+      { key: 'spacing', label: 'Espaciado', type: 'range', min: 0, max: 40, step: 1 },
+      { key: 'rotation', label: 'Rotación', type: 'range', min: -90, max: 90, step: 1, format: (v) => `${v}°` },
+      {
+        key: 'marker',
+        label: 'Símbolo',
+        type: 'select',
+        options: [
+          ['none', 'Ninguno'],
+          ['dot', '● Punto (ciudad)'],
+          ['star', '★ Estrella (capital)'],
+          ['square', '■ Cuadrado'],
+          ['castle', '♜ Fortaleza'],
+        ],
+      },
+      { key: 'bold', label: 'Negrita', type: 'checkbox' },
+      { key: 'italic', label: 'Cursiva', type: 'checkbox' },
+      { key: 'uppercase', label: 'Mayúsculas', type: 'checkbox' },
+    ];
+    const wrap = h('div');
+    const presets = h('div', { class: 'presets' });
+    for (const [id, p] of Object.entries(LABEL_PRESETS)) {
+      presets.append(
+        h('button', {
+          class: 'small',
+          onclick: () => {
+            Object.assign(item, p.props);
+            this.commit();
+            this.refreshProps();
+          },
+        }, p.name),
+      );
+      void id;
+    }
+    wrap.append(buildForm(item, fields, live, this.itemFormCommit), h('div', { class: 'row muted small', text: 'Estilos rápidos:' }), presets);
+    return wrap;
+  }
+
+  private routeForm(item: RouteItem, live: () => void): HTMLElement {
+    const fields: FieldDef<RouteItem>[] = [
+      { key: 'name', label: 'Nombre', type: 'text', testid: 'route-name' },
+      { key: 'color', label: 'Color', type: 'color' },
+      { key: 'width', label: 'Grosor', type: 'range', min: 1, max: 14, step: 0.5 },
+      { key: 'dash', label: 'Trazo', type: 'select', options: [['solid', 'Continuo'], ['dashed', 'Discontinuo'], ['dotted', 'Punteado']] },
+      { key: 'smooth', label: 'Curvas suaves', type: 'checkbox', testid: 'route-smooth' },
+      { key: 'arrow', label: 'Flecha al final', type: 'checkbox' },
+      { key: 'showName', label: 'Mostrar nombre', type: 'checkbox' },
+      { key: 'showDistance', label: 'Mostrar distancia', type: 'checkbox', testid: 'route-show-distance' },
+      { key: 'showDuration', label: 'Mostrar duración', type: 'checkbox', testid: 'route-show-duration' },
+      { key: 'mode', label: 'Medio', type: 'select', options: TRAVEL_MODES.map((m) => [m.id, `${m.name} (${m.kmPerDay} km/día)`]), testid: 'route-mode' },
+      { key: 'kmPerDay', label: 'Velocidad (km/día)', type: 'number', min: 0.1, step: 1, testid: 'route-speed' },
+    ];
+    return buildForm(
+      item,
+      fields,
+      (key, value) => {
+        if (key === 'mode') {
+          const mode = TRAVEL_MODES.find((m) => m.id === value);
+          if (mode && mode.id !== 'custom') item.kmPerDay = mode.kmPerDay;
+        }
+        if (key === 'kmPerDay') item.mode = 'custom';
+        live();
+      },
+      (key) => {
+        this.commit();
+        if (key === 'mode' || key === 'kmPerDay') this.refreshProps();
+      },
+    );
+  }
+
+  private regionForm(item: RegionItem, live: () => void): HTMLElement {
+    const fields: FieldDef<RegionItem>[] = [
+      { key: 'name', label: 'Nombre', type: 'text', testid: 'region-name' },
+      { key: 'showName', label: 'Mostrar nombre', type: 'checkbox' },
+      { key: 'showArea', label: 'Mostrar superficie', type: 'checkbox', testid: 'region-show-area' },
+      { key: 'fill', label: 'Relleno', type: 'color' },
+      { key: 'fillOpacity', label: 'Opacidad relleno', type: 'range', min: 0, max: 1, step: 0.05, testid: 'region-fill-opacity', format: (v) => (v === 0 ? 'transp.' : `${Math.round(v * 100)}%`) },
+      { key: 'stroke', label: 'Borde', type: 'color' },
+      { key: 'strokeWidth', label: 'Grosor borde', type: 'range', min: 0, max: 14, step: 0.5 },
+      { key: 'dash', label: 'Trazo', type: 'select', options: [['solid', 'Continuo'], ['dashed', 'Discontinuo'], ['dotted', 'Punteado']] },
+      { key: 'smooth', label: 'Bordes suaves', type: 'checkbox' },
+      { key: 'labelSize', label: 'Tamaño texto', type: 'range', min: 8, max: 120, step: 1 },
+      { key: 'labelColor', label: 'Color texto', type: 'color' },
+    ];
+    return buildForm(item, fields, live, this.itemFormCommit);
+  }
+
+  /** Live numbers (distance, duration, area) of the selected item. */
+  refreshInfo(): void {
+    const box = this.els.itemInfo;
+    const item = this.editor.selected;
+    if (!box || !item || !box.isConnected) return;
+    const R = this.project.settings.radiusKm;
+    const unit = resolveUnit(this.project.settings);
+    const lines: string[] = [];
+    if (item.kind === 'label') {
+      const ll = uvToLatLon(item);
+      lines.push(`Posición: ${formatNumber(ll.lat, 2)}°, ${formatNumber(ll.lon, 2)}°`);
+    } else if (item.kind === 'route') {
+      const km = pathLength(item.points, item.smooth, R);
+      lines.push(`Distancia: ${formatDistance(km, unit)}`);
+      lines.push(`Duración: ${formatDuration(travelDays(km, item.kmPerDay))}`);
+      lines.push(`Puntos: ${item.points.length}`);
+    } else {
+      lines.push(`Superficie: ${formatArea(polygonArea(item.points, R, item.smooth), unit)}`);
+      lines.push(`Perímetro: ${formatDistance(pathLength(item.points, item.smooth, R, true), unit)}`);
+      lines.push(`Vértices: ${item.points.length}`);
+    }
+    box.replaceChildren(...lines.map((l) => h('div', { text: l })));
+  }
+
+  refreshMeasure(): void {
+    const box = this.els.measure;
+    box.replaceChildren();
+    const info = this.editor.measureInfo();
+    if (!info) {
+      box.append(
+        h('p', { class: 'muted', text: 'Activa la herramienta «Medir» (M) y haz clic en dos o más puntos del mapa o del globo.' }),
+        h('button', { testid: 'measure-start', onclick: () => this.editor.setTool('measure') }, '📏 Medir'),
+      );
+      return;
+    }
+    const unit = resolveUnit(this.project.settings);
+    const target = h('input', { type: 'number', min: 0, step: 'any', value: formatNumber(info.pathKm / unit.km, 2).replace(/\./g, '').replace(',', '.'), testid: 'calibrate-value' });
+    box.append(
+      h('div', { class: 'info', testid: 'measure-result', text: info.text }),
+      h('div', { class: 'small muted', text: `Calibrar la escala: este recorrido mide en realidad…` }),
+      h(
+        'div',
+        { class: 'row' },
+        target,
+        h('span', { text: unit.name }),
+        h('button', {
+          testid: 'calibrate',
+          onclick: () => {
+            const desired = Number(target.value) * unit.km;
+            if (!(desired > 0) || !(info.pathKm > 0)) return;
+            this.project.settings.radiusKm *= desired / info.pathKm;
+            this.commit();
+            this.refreshScale();
+            this.refreshMeasure();
+            this.refreshProps();
+            this.toast(`Escala calibrada: radio del planeta ${formatDistance(this.project.settings.radiusKm, unit)}.`);
+          },
+        }, 'Aplicar'),
+      ),
+      h(
+        'div',
+        { class: 'row' },
+        h('button', {
+          testid: 'measure-to-route',
+          onclick: () => {
+            const route = newRoute(this.editor.measure, 'Ruta medida');
+            route.smooth = false;
+            this.editor.measure = [];
+            const layer = this.project.layers.find((l) => l.id === this.activeLayerId && l.type === 'routes') ?? null;
+            const dest = addItem(this.project, route, layer?.id);
+            this.activeLayerId = dest.id;
+            this.editor.setTool('select');
+            this.editor.select(route.id);
+            this.commit();
+            this.refreshMeasure();
+          },
+        }, 'Convertir en ruta'),
+        h('button', {
+          testid: 'measure-clear',
+          onclick: () => {
+            this.editor.measure = [];
+            this.refreshMeasure();
+            this.redrawOverlay();
+          },
+        }, 'Borrar'),
+      ),
+    );
+  }
+
+  refreshScale(): void {
+    const box = this.els.scale;
+    box.replaceChildren();
+    const s = this.project.settings;
+    const unitFields: FieldDef<typeof s>[] = [
+      { key: 'radiusKm', label: 'Radio (km)', type: 'number', min: 1, step: 'any', testid: 'radius' },
+      { key: 'unit', label: 'Unidad', type: 'select', options: [['km', 'Kilómetros'], ['mi', 'Millas'], ['leguas', 'Leguas'], ['custom', 'Personalizada']], testid: 'unit' },
+    ];
+    if (s.unit === 'custom') {
+      unitFields.push({ key: 'customUnitName', label: 'Nombre unidad', type: 'text', testid: 'custom-unit-name' });
+      unitFields.push({ key: 'customUnitKm', label: 'km por unidad', type: 'number', min: 0.0001, step: 'any', testid: 'custom-unit-km' });
+    }
+    unitFields.push({ key: 'showScale', label: 'Mostrar barra de escala', type: 'checkbox', testid: 'show-scale' });
+    const info = h('div', { class: 'info', testid: 'scale-info' });
+    const updateInfo = () => {
+      const unit = resolveUnit(s);
+      const R = s.radiusKm;
+      info.replaceChildren(
+        h('div', { text: `Circunferencia: ${formatDistance(2 * Math.PI * R, unit)}` }),
+        h('div', { text: `Superficie total: ${formatArea(4 * Math.PI * R * R, unit)}` }),
+        h('div', { text: `1 px del mapa (ecuador) ≈ ${formatDistance((2 * Math.PI * R) / this.baseImageSize.w, unit)}` }),
+      );
+    };
+    updateInfo();
+    const presets = h(
+      'div',
+      { class: 'presets' },
+      ...[
+        ['Tierra', 6371],
+        ['Marte', 3390],
+        ['Luna', 1737],
+        ['Pequeño', 2000],
+        ['Gigante', 15000],
+      ].map(([name, r]) =>
+        h('button', {
+          class: 'small',
+          onclick: () => {
+            s.radiusKm = r as number;
+            this.commit();
+            this.refreshScale();
+            this.refreshProps();
+            this.refreshMeasure();
+          },
+        }, String(name)),
+      ),
+    );
+    box.append(
+      buildForm(
+        s,
+        unitFields,
+        (key, value) => {
+          if (key === 'radiusKm' && !((value as number) > 0)) s.radiusKm = 1;
+          updateInfo();
+          this.changed();
+          this.redrawOverlay();
+        },
+        (key) => {
+          this.commit();
+          this.refreshMeasure();
+          if (key === 'unit') this.refreshScale();
+        },
+      ),
+      h('div', { class: 'row muted small', text: 'Tamaños de referencia:' }),
+      presets,
+      info,
+      h('p', { class: 'muted small', text: 'Las distancias se miden sobre la esfera siguiendo el trazado dibujado. También puedes calibrar la escala midiendo una distancia conocida.' }),
+    );
+  }
+
+  refreshGlobeSettings(): void {
+    const box = this.els.globeSettings;
+    box.replaceChildren();
+    const settings: GlobeSettings = this.globe?.settings ?? { ...(this.pendingGlobe ??= defaultGlobe()) };
+    const fields: FieldDef<GlobeSettings>[] = [
+      { key: 'autoRotate', label: 'Girar automáticamente', type: 'checkbox', testid: 'globe-autorotate' },
+      { key: 'spinSpeed', label: 'Velocidad giro', type: 'range', min: -90, max: 90, step: 1, format: (v) => `${v}°/s` },
+      { key: 'tilt', label: 'Inclinación eje', type: 'range', min: -90, max: 90, step: 0.5, format: (v) => `${v}°`, testid: 'globe-tilt' },
+      { key: 'lighting', label: 'Iluminación', type: 'checkbox' },
+      { key: 'atmosphere', label: 'Atmósfera', type: 'checkbox' },
+      { key: 'atmosphereColor', label: 'Color atmósfera', type: 'color' },
+      { key: 'stars', label: 'Estrellas', type: 'checkbox' },
+      { key: 'background', label: 'Fondo', type: 'color' },
+    ];
+    box.append(
+      buildForm(
+        settings,
+        fields,
+        () => {
+          if (this.globe) this.globe.applySettings(settings);
+          else this.pendingGlobe = settings;
+        },
+        () => undefined,
+      ),
+      h('div', { class: 'row' }, h('button', { onclick: () => (this.setView('globe'), this.globe?.resetView()) }, 'Restablecer vista'), h('button', { onclick: () => this.exportGlobePng() }, '⬇ Imagen del globo')),
+    );
+  }
+
+  private pendingGlobe: GlobeSettings | null = null;
+
+  refreshGif(): void {
+    const box = this.els.gif;
+    box.replaceChildren();
+    const o = this.gifOptions;
+    const plan = h('div', { class: 'small muted' });
+    const updatePlan = () => {
+      const p = gifPlan(o.speed, o.fps);
+      plan.textContent = `${p.frames} fotogramas · ${formatNumber((p.frames * p.delayMs) / 1000, 1)} s por vuelta`;
+    };
+    updatePlan();
+    const fields: FieldDef<GifOptions>[] = [
+      { key: 'size', label: 'Tamaño (px)', type: 'select', options: [['256', '256'], ['400', '400'], ['512', '512'], ['720', '720']], testid: 'gif-size' },
+      { key: 'speed', label: 'Velocidad giro', type: 'range', min: -180, max: 180, step: 5, format: (v) => `${v}°/s`, testid: 'gif-speed' },
+      { key: 'fps', label: 'Fotogramas/s', type: 'range', min: 5, max: 30, step: 1, testid: 'gif-fps' },
+      { key: 'tilt', label: 'Inclinación eje', type: 'range', min: -90, max: 90, step: 0.5, format: (v) => `${v}°`, testid: 'gif-tilt' },
+      { key: 'elevation', label: 'Ángulo cámara', type: 'range', min: -80, max: 80, step: 1, format: (v) => `${v}°`, testid: 'gif-elevation' },
+    ];
+    const progress = h('progress', { max: 1, value: 0, hidden: true, testid: 'gif-progress' });
+    const result = h('div', { testid: 'gif-result' });
+    let abort: AbortController | null = null;
+    const go = h('button', { class: 'primary', testid: 'gif-create' }, '🎞 Crear GIF');
+    go.addEventListener('click', async () => {
+      if (abort) {
+        abort.abort();
+        return;
+      }
+      abort = new AbortController();
+      go.textContent = '✕ Cancelar';
+      progress.hidden = false;
+      result.replaceChildren();
+      try {
+        const look = this.globe?.settings ?? this.pendingGlobe ?? defaultGlobe();
+        const blob = await createGlobeGif(this.composite, look, { ...o, size: Number(o.size) }, (d, t) => {
+          progress.max = t;
+          progress.value = d;
+        }, abort.signal);
+        this.lastGif = blob;
+        const url = URL.createObjectURL(blob);
+        result.append(
+          h('img', { class: 'gif-preview', src: url, alt: 'Vista previa del GIF', testid: 'gif-preview' }),
+          h('div', { class: 'row' }, h('button', { testid: 'gif-download', onclick: () => download(blob, `${slugify(this.project.name)}-planeta.gif`) }, `⬇ Descargar GIF (${formatNumber(blob.size / 1024 / 1024, 1)} MB)`)),
+        );
+      } catch (err) {
+        if ((err as Error).name !== 'AbortError') this.toast(`Error al crear el GIF: ${(err as Error).message}`, true);
+      } finally {
+        abort = null;
+        go.textContent = '🎞 Crear GIF';
+        progress.hidden = true;
+      }
+    });
+    box.append(
+      buildForm(o, fields, (key, v) => {
+        if (key === 'size') o.size = Number(v);
+        updatePlan();
+      }, () => undefined),
+      plan,
+      h('div', { class: 'row' }, go),
+      progress,
+      result,
+    );
+  }
+}
+
+function panel(title: string, open: boolean, ...children: Array<Node | null>): HTMLElement {
+  const d = h('details', { class: 'panel', open }, h('summary', { text: title }), h('div', { class: 'panel-body' }, ...children));
+  return d;
+}
+
+function helpLines(): Node[] {
+  const lines: Array<[string, string]> = [
+    ['V', 'Seleccionar y editar'],
+    ['T', 'Añadir nombre'],
+    ['R', 'Dibujar ruta'],
+    ['G', 'Dibujar región'],
+    ['M', 'Medir distancias'],
+    ['Intro', 'Terminar ruta/región'],
+    ['Esc', 'Cancelar / deseleccionar'],
+    ['Supr', 'Borrar elemento'],
+    ['Alt+clic', 'Borrar un punto'],
+    ['Ctrl+Z / Ctrl+Y', 'Deshacer / rehacer'],
+    ['Rueda', 'Zoom'],
+  ];
+  return [
+    h('p', { text: 'Sube un mapa en proyección equirectangular (proporción 2:1) para que envuelva el planeta sin deformarse.' }),
+    ...lines.map(([k, t]) => h('div', {}, h('kbd', { text: k }), ` ${t}`)),
+  ];
+}

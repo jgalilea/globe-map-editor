@@ -1,0 +1,559 @@
+import type { UV, XY } from './geo';
+import { clampV, densify, distToSegment, pathLength, pointInPolygon, polygonArea, samplePath, unwrapNear, uvDistance, wrapU } from './geo';
+import type { Item, LabelPreset, Project } from './model';
+import { KIND_FOR_LAYER, addItem, findItem, findLayer, newLabel, newRegion, newRoute } from './model';
+import { REFERENCE_WIDTH, measureLabel } from './render';
+import { formatArea, formatDistance, resolveUnit } from './units';
+import type { MapView } from './views/types';
+
+export type Tool = 'select' | 'label' | 'route' | 'region' | 'measure';
+
+export interface EditorHost {
+  readonly project: Project;
+  activeLayerId: string | null;
+  compositeWidth(): number;
+  /** Live update while dragging (no undo entry). */
+  changed(): void;
+  /** Finished change: adds an undo entry and refreshes everything. */
+  commit(): void;
+  selectionChanged(): void;
+  toolChanged(): void;
+  measureChanged(): void;
+  cursorMoved(uv: UV | null): void;
+  redrawOverlay(): void;
+}
+
+type Handle = { kind: 'vertex' | 'mid' | 'label'; index: number; at: XY };
+
+interface Drag {
+  kind: 'vertex' | 'mid' | 'label' | 'move';
+  itemId: string;
+  index: number;
+  startUV: UV;
+  original: UV[];
+  inserted: boolean;
+  moved: boolean;
+}
+
+const HANDLE_R = 7;
+const CLICK_SLOP = 5;
+
+export class Editor {
+  tool: Tool = 'select';
+  selectedId: string | null = null;
+  drawing: UV[] = [];
+  measure: UV[] = [];
+  labelPreset: LabelPreset = 'city';
+  hover: { view: MapView; uv: UV | null; x: number; y: number } | null = null;
+  private drag: Drag | null = null;
+  private down: { x: number; y: number; view: MapView; id: number } | null = null;
+  private measureCtx: CanvasRenderingContext2D;
+
+  constructor(private host: EditorHost) {
+    this.measureCtx = document.createElement('canvas').getContext('2d')!;
+  }
+
+  get project(): Project {
+    return this.host.project;
+  }
+
+  attach(view: MapView): void {
+    const el = view.element;
+    const local = (e: PointerEvent | MouseEvent): XY => {
+      const r = el.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    };
+    el.addEventListener('pointerdown', (e) => this.onDown(view, local(e), e), { capture: true });
+    el.addEventListener('pointermove', (e) => this.onMove(view, local(e), e), { capture: true });
+    el.addEventListener('pointerup', (e) => this.onUp(view, local(e), e), { capture: true });
+    el.addEventListener('pointercancel', () => this.endDrag(view), { capture: true });
+    el.addEventListener('pointerleave', () => {
+      this.hover = null;
+      this.host.cursorMoved(null);
+      this.host.redrawOverlay();
+    });
+    el.addEventListener('contextmenu', (e) => {
+      if (this.drawing.length) {
+        e.preventDefault();
+        this.finishDrawing();
+      }
+    });
+  }
+
+  // ------------------------------------------------------------------ tools
+
+  setTool(tool: Tool): void {
+    if (this.tool === tool) return;
+    if (this.drawing.length) this.finishDrawing();
+    this.tool = tool;
+    if (tool !== 'measure') this.measure = [];
+    this.host.measureChanged();
+    this.host.toolChanged();
+    this.host.redrawOverlay();
+  }
+
+  select(id: string | null): void {
+    this.selectedId = id;
+    if (id) {
+      const found = findItem(this.project, id);
+      if (found) this.host.activeLayerId = found.layer.id;
+    }
+    this.host.selectionChanged();
+    this.host.redrawOverlay();
+  }
+
+  get selected(): Item | null {
+    return this.selectedId ? findItem(this.project, this.selectedId)?.item ?? null : null;
+  }
+
+  /** Esc: cancel drawing, then clear measure, then deselect. */
+  escape(): void {
+    if (this.drawing.length) this.drawing = [];
+    else if (this.measure.length) {
+      this.measure = [];
+      this.host.measureChanged();
+    } else if (this.selectedId) this.select(null);
+    else this.setTool('select');
+    this.host.redrawOverlay();
+  }
+
+  // ----------------------------------------------------------- creating items
+
+  addLabelAt(uv: UV, text?: string): Item {
+    const label = newLabel(wrapU(uv.u), clampV(uv.v), text, this.labelPreset);
+    const layer = addItem(this.project, label, this.host.activeLayerId);
+    this.host.activeLayerId = layer.id;
+    this.selectedId = label.id;
+    this.host.commit();
+    this.host.selectionChanged();
+    return label;
+  }
+
+  addPoint(uv: UV): void {
+    const p = { u: uv.u, v: clampV(uv.v) };
+    const list = this.tool === 'measure' ? this.measure : this.drawing;
+    list.push(list.length ? unwrapNear(list[list.length - 1], p) : { u: wrapU(p.u), v: p.v });
+    if (this.tool === 'measure') this.host.measureChanged();
+    this.host.redrawOverlay();
+  }
+
+  finishDrawing(): Item | null {
+    const pts = this.drawing;
+    this.drawing = [];
+    const kind = this.tool === 'route' ? 'route' : this.tool === 'region' ? 'region' : null;
+    if (!kind || pts.length < (kind === 'route' ? 2 : 3)) {
+      this.host.redrawOverlay();
+      return null;
+    }
+    let item: Item;
+    if (kind === 'route') {
+      const n = this.countKind('route') + 1;
+      item = newRoute(pts, `Ruta ${n}`);
+    } else {
+      const active = this.host.activeLayerId ? findLayer(this.project, this.host.activeLayerId) : undefined;
+      const continent = !!active && active.type === 'regions' && /contin/i.test(active.name);
+      const n = this.countKind('region') + 1;
+      item = newRegion(pts, continent ? `Continente ${n}` : `Región ${n}`, continent);
+    }
+    const layer = addItem(this.project, item, this.host.activeLayerId);
+    this.host.activeLayerId = layer.id;
+    this.tool = 'select';
+    this.selectedId = item.id;
+    this.host.commit();
+    this.host.toolChanged();
+    this.host.selectionChanged();
+    this.host.redrawOverlay();
+    return item;
+  }
+
+  private countKind(kind: Item['kind']): number {
+    return this.project.layers.reduce((n, l) => n + l.items.filter((i) => i.kind === kind).length, 0);
+  }
+
+  deleteSelected(): boolean {
+    if (!this.selectedId) return false;
+    const found = findItem(this.project, this.selectedId);
+    if (!found) return false;
+    found.layer.items.splice(found.index, 1);
+    this.selectedId = null;
+    this.host.commit();
+    this.host.selectionChanged();
+    return true;
+  }
+
+  removeVertex(itemId: string, index: number): boolean {
+    const item = findItem(this.project, itemId)?.item;
+    if (!item || item.kind === 'label') return false;
+    const min = item.kind === 'route' ? 2 : 3;
+    if (item.points.length <= min) return false;
+    item.points.splice(index, 1);
+    this.host.commit();
+    return true;
+  }
+
+  // ------------------------------------------------------------- measuring
+
+  measureInfo(): { pathKm: number; directKm: number; areaKm2: number; text: string } | null {
+    if (this.measure.length < 2) return null;
+    const R = this.project.settings.radiusKm;
+    const unit = resolveUnit(this.project.settings);
+    const pathKm = pathLength(this.measure, false, R);
+    const directKm = uvDistance(this.measure[0], this.measure[this.measure.length - 1], R);
+    const areaKm2 = this.measure.length >= 3 ? polygonArea(this.measure, R) : 0;
+    let text = `Recorrido: ${formatDistance(pathKm, unit)}`;
+    if (this.measure.length > 2) text += ` · En línea recta (ortodrómica): ${formatDistance(directKm, unit)}`;
+    else text += ` (ortodrómica: ${formatDistance(directKm, unit)})`;
+    if (areaKm2 > 0) text += ` · Área encerrada: ${formatArea(areaKm2, unit)}`;
+    return { pathKm, directKm, areaKm2, text };
+  }
+
+  // ----------------------------------------------------------- hit testing
+
+  /** Map pixels → screen pixels around a point (works for both views). */
+  private screenScale(view: MapView, p: UV): number {
+    const a = view.uvToScreen(p, p.u);
+    const q = { u: p.u, v: p.v < 0.5 ? p.v + 0.004 : p.v - 0.004 };
+    const b = view.uvToScreen(q, p.u);
+    if (!a || !b) return 0;
+    const W = this.host.compositeWidth();
+    return Math.hypot(a.x - b.x, a.y - b.y) / (0.004 * (W / 2));
+  }
+
+  private screenPath(view: MapView, pts: UV[], refU: number): Array<XY | null> {
+    return densify(pts, 0.01).map((p) => view.uvToScreen(p, refU));
+  }
+
+  handlesFor(view: MapView, item: Item): Handle[] {
+    if (item.kind === 'label') {
+      const at = view.uvToScreen(item);
+      return at ? [{ kind: 'label', index: 0, at }] : [];
+    }
+    const ref = item.points[0].u;
+    const out: Handle[] = [];
+    const pts = item.points;
+    const segs = item.kind === 'region' ? pts.length : pts.length - 1;
+    for (let i = 0; i < segs; i++) {
+      const a = pts[i];
+      const b = unwrapNear(a, pts[(i + 1) % pts.length]);
+      const at = view.uvToScreen({ u: (a.u + b.u) / 2, v: (a.v + b.v) / 2 }, ref);
+      if (at) out.push({ kind: 'mid', index: i, at });
+    }
+    pts.forEach((p, i) => {
+      const at = view.uvToScreen(p, ref);
+      if (at) out.push({ kind: 'vertex', index: i, at });
+    });
+    return out;
+  }
+
+  private hitHandle(view: MapView, pos: XY): Handle | null {
+    const item = this.selected;
+    if (!item) return null;
+    // Vertices take priority over mid-points (they are listed last).
+    const hs = this.handlesFor(view, item).reverse();
+    for (const h of hs) if (Math.hypot(h.at.x - pos.x, h.at.y - pos.y) <= HANDLE_R + 3) return h;
+    return null;
+  }
+
+  hitItem(view: MapView, pos: XY, uv: UV | null): Item | null {
+    const layers = this.project.layers;
+    for (let li = layers.length - 1; li >= 0; li--) {
+      const layer = layers[li];
+      if (!layer.visible) continue;
+      for (let ii = layer.items.length - 1; ii >= 0; ii--) {
+        const item = layer.items[ii];
+        if (this.hitsItem(view, item, pos, uv)) return item;
+      }
+    }
+    return null;
+  }
+
+  private hitsItem(view: MapView, item: Item, pos: XY, uv: UV | null): boolean {
+    if (item.kind === 'label') {
+      const at = view.uvToScreen(item);
+      if (!at) return false;
+      const k = this.screenScale(view, item);
+      const s = this.host.compositeWidth() / REFERENCE_WIDTH;
+      const box = measureLabel(this.measureCtx, item, s);
+      // Undo rotation around the anchor.
+      const a = (-item.rotation * Math.PI) / 180;
+      const dx = pos.x - at.x;
+      const dy = pos.y - at.y;
+      const rx = dx * Math.cos(a) - dy * Math.sin(a);
+      const ry = dx * Math.sin(a) + dy * Math.cos(a);
+      const pad = 4;
+      return rx >= box.left * k - pad && rx <= box.right * k + pad && Math.abs(ry) <= (box.h * k) / 2 + pad;
+    }
+    const closed = item.kind === 'region';
+    const samples = samplePath(item.points, item.smooth, closed);
+    const scr = this.screenPath(view, samples, item.points[0].u);
+    const tol = item.kind === 'route' ? Math.max(6, item.width) : Math.max(5, item.strokeWidth);
+    for (let i = 1; i < scr.length; i++) {
+      const a = scr[i - 1];
+      const b = scr[i];
+      if (a && b && distToSegment(pos, a, b) <= tol) return true;
+    }
+    if (item.kind === 'region' && uv && item.fillOpacity > 0) {
+      for (const k of [-1, 0, 1]) if (pointInPolygon({ u: uv.u + k, v: uv.v }, samples)) return true;
+    }
+    return false;
+  }
+
+  // -------------------------------------------------------- pointer events
+
+  private onDown(view: MapView, pos: XY, e: PointerEvent): void {
+    if (e.button !== 0) return;
+    this.down = { x: pos.x, y: pos.y, view, id: e.pointerId };
+    if (this.tool !== 'select') return;
+    const uv = view.screenToUV(pos.x, pos.y);
+    const handle = this.hitHandle(view, pos);
+    const item = this.selected;
+    if (handle && item) {
+      if (e.altKey && handle.kind === 'vertex') {
+        this.removeVertex(item.id, handle.index);
+        this.down = null;
+        view.setNavigationEnabled(false);
+        return;
+      }
+      this.startDrag(view, e, { kind: handle.kind, itemId: item.id, index: handle.index, startUV: uv ?? { u: 0, v: 0 } });
+      return;
+    }
+    if (item && uv && this.hitsItem(view, item, pos, uv)) {
+      this.startDrag(view, e, { kind: item.kind === 'label' ? 'label' : 'move', itemId: item.id, index: 0, startUV: uv });
+    }
+  }
+
+  private startDrag(view: MapView, e: PointerEvent, d: Pick<Drag, 'kind' | 'itemId' | 'index' | 'startUV'>): void {
+    const item = findItem(this.project, d.itemId)?.item;
+    if (!item) return;
+    const original = item.kind === 'label' ? [{ u: item.u, v: item.v }] : item.points.map((p) => ({ ...p }));
+    this.drag = { ...d, original, inserted: false, moved: false };
+    view.setNavigationEnabled(false);
+    try {
+      view.element.setPointerCapture(e.pointerId);
+    } catch {
+      /* not all elements support capture (e.g. synthetic events) */
+    }
+  }
+
+  private onMove(view: MapView, pos: XY, _e: PointerEvent): void {
+    const uv = view.screenToUV(pos.x, pos.y);
+    this.hover = { view, uv, x: pos.x, y: pos.y };
+    this.host.cursorMoved(uv);
+    const d = this.drag;
+    if (d && uv) {
+      const found = findItem(this.project, d.itemId);
+      if (!found) return;
+      const item = found.item;
+      d.moved = true;
+      if (item.kind === 'label') {
+        const p = unwrapNear(d.original[0], uv);
+        const start = unwrapNear(d.original[0], d.startUV);
+        const target = d.kind === 'label' ? { u: d.original[0].u + p.u - start.u, v: d.original[0].v + p.v - start.v } : p;
+        item.u = wrapU(target.u);
+        item.v = clampV(target.v);
+      } else if (d.kind === 'move') {
+        const start = d.startUV;
+        const p = unwrapNear(start, uv);
+        const du = p.u - start.u;
+        const dv = p.v - start.v;
+        item.points = d.original.map((o) => ({ u: o.u + du, v: clampV(o.v + dv) }));
+        this.normalisePoints(item.points);
+      } else {
+        if (d.kind === 'mid' && !d.inserted) {
+          const a = item.points[d.index];
+          item.points.splice(d.index + 1, 0, { ...a });
+          d.index += 1;
+          d.inserted = true;
+          d.kind = 'vertex';
+          d.original = item.points.map((p) => ({ ...p }));
+        }
+        const ref = item.points[d.index === 0 ? Math.min(1, item.points.length - 1) : d.index - 1];
+        const p = unwrapNear(ref, uv);
+        item.points[d.index] = { u: p.u, v: clampV(p.v) };
+        this.normalisePoints(item.points);
+      }
+      this.host.changed();
+      return;
+    }
+    if (this.drawing.length || this.measure.length) this.host.redrawOverlay();
+  }
+
+  /** Keeps the first point of a path inside [0,1) while preserving relative positions. */
+  private normalisePoints(points: UV[]): void {
+    const shift = Math.floor(points[0].u);
+    if (shift !== 0) for (const p of points) p.u -= shift;
+  }
+
+  private endDrag(view: MapView): void {
+    view.setNavigationEnabled(true);
+    const d = this.drag;
+    this.drag = null;
+    if (d?.moved) this.host.commit();
+  }
+
+  private onUp(view: MapView, pos: XY, e: PointerEvent): void {
+    const down = this.down;
+    this.down = null;
+    if (this.drag) {
+      this.endDrag(view);
+      return;
+    }
+    view.setNavigationEnabled(true);
+    if (!down || down.view !== view || e.button !== 0) return;
+    if (Math.hypot(pos.x - down.x, pos.y - down.y) > CLICK_SLOP) return;
+    const uv = view.screenToUV(pos.x, pos.y);
+    this.click(view, pos, uv);
+  }
+
+  /** A click (no drag) at a screen position. Public for tests. */
+  click(view: MapView, pos: XY, uv: UV | null): void {
+    switch (this.tool) {
+      case 'select': {
+        this.select(this.hitItem(view, pos, uv)?.id ?? null);
+        break;
+      }
+      case 'label':
+        if (uv) this.addLabelAt(uv);
+        break;
+      case 'route':
+      case 'region': {
+        if (!uv) return;
+        const n = this.drawing.length;
+        if (n >= (this.tool === 'route' ? 2 : 3)) {
+          const last = view.uvToScreen(this.drawing[n - 1], this.drawing[0].u);
+          const first = view.uvToScreen(this.drawing[0], this.drawing[0].u);
+          const near = (p: XY | null) => p && Math.hypot(p.x - pos.x, p.y - pos.y) <= HANDLE_R + 2;
+          if (near(last) || (this.tool === 'region' && near(first))) {
+            this.finishDrawing();
+            return;
+          }
+        }
+        this.addPoint(uv);
+        break;
+      }
+      case 'measure':
+        if (uv) this.addPoint(uv);
+        break;
+    }
+  }
+
+  // --------------------------------------------------------------- overlay
+
+  drawOverlay(ctx: CanvasRenderingContext2D, view: MapView): void {
+    const item = this.selected;
+    if (item) this.drawSelection(ctx, view, item);
+    if (this.drawing.length) this.drawInProgress(ctx, view, this.drawing, this.tool === 'region', '#00e0ff');
+    if (this.measure.length) this.drawInProgress(ctx, view, this.measure, false, '#ffd400');
+  }
+
+  private strokeScreen(ctx: CanvasRenderingContext2D, scr: Array<XY | null>): void {
+    ctx.beginPath();
+    let pen = false;
+    for (const p of scr) {
+      if (!p) {
+        pen = false;
+        continue;
+      }
+      if (pen) ctx.lineTo(p.x, p.y);
+      else ctx.moveTo(p.x, p.y);
+      pen = true;
+    }
+    ctx.stroke();
+  }
+
+  private drawSelection(ctx: CanvasRenderingContext2D, view: MapView, item: Item): void {
+    ctx.save();
+    ctx.strokeStyle = '#00e0ff';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([5, 4]);
+    if (item.kind === 'label') {
+      const at = view.uvToScreen(item);
+      if (at) {
+        const k = this.screenScale(view, item);
+        const box = measureLabel(this.measureCtx, item, this.host.compositeWidth() / REFERENCE_WIDTH);
+        ctx.save();
+        ctx.translate(at.x, at.y);
+        ctx.rotate((item.rotation * Math.PI) / 180);
+        ctx.strokeRect(box.left * k - 4, (-box.h * k) / 2 - 3, (box.right - box.left) * k + 8, box.h * k + 6);
+        ctx.restore();
+      }
+    } else {
+      const samples = samplePath(item.points, item.smooth, item.kind === 'region');
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 0.5;
+      this.strokeScreen(ctx, this.screenPath(view, item.points.concat(item.kind === 'region' ? [item.points[0]] : []), item.points[0].u));
+      ctx.globalAlpha = 1;
+      ctx.setLineDash([5, 4]);
+      this.strokeScreen(ctx, this.screenPath(view, samples, item.points[0].u));
+    }
+    ctx.setLineDash([]);
+    for (const h of this.handlesFor(view, item)) {
+      ctx.beginPath();
+      if (h.kind === 'mid') {
+        ctx.arc(h.at.x, h.at.y, HANDLE_R - 2.5, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(0,224,255,0.35)';
+        ctx.fill();
+        ctx.strokeStyle = '#00e0ff';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      } else {
+        ctx.arc(h.at.x, h.at.y, h.kind === 'label' ? HANDLE_R - 2 : HANDLE_R - 1, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.strokeStyle = '#0077aa';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  private drawInProgress(ctx: CanvasRenderingContext2D, view: MapView, pts: UV[], closed: boolean, color: string): void {
+    const ref = pts[0].u;
+    const all = pts.slice();
+    const hov = this.hover && this.hover.view === view && this.hover.uv ? unwrapNear(pts[pts.length - 1], this.hover.uv) : null;
+    if (hov) all.push(hov);
+    if (closed && all.length >= 3) all.push(pts[0]);
+    ctx.save();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+    this.strokeScreen(ctx, this.screenPath(view, all, ref));
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = color;
+    ctx.setLineDash([6, 4]);
+    this.strokeScreen(ctx, this.screenPath(view, all, ref));
+    ctx.setLineDash([]);
+    for (const p of pts) {
+      const s = view.uvToScreen(p, ref);
+      if (!s) continue;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.strokeStyle = '#000';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    // Live distance next to the cursor.
+    const R = this.project.settings.radiusKm;
+    const unit = resolveUnit(this.project.settings);
+    const measurePts = hov ? [...pts, hov] : pts;
+    if (measurePts.length >= 2 && this.hover && this.hover.view === view) {
+      let text = formatDistance(pathLength(measurePts, false, R), unit);
+      if (closed && measurePts.length >= 3) text = formatArea(polygonArea(measurePts, R), unit);
+      ctx.font = 'bold 13px system-ui, sans-serif';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#000';
+      ctx.fillStyle = color;
+      ctx.strokeText(text, this.hover.x + 14, this.hover.y - 10);
+      ctx.fillText(text, this.hover.x + 14, this.hover.y - 10);
+    }
+    ctx.restore();
+  }
+}
+
+/** Layers whose type can hold items of the given tool. */
+export function layerAcceptsTool(layerType: keyof typeof KIND_FOR_LAYER, tool: Tool): boolean {
+  const kind = KIND_FOR_LAYER[layerType];
+  return (tool === 'label' && kind === 'label') || (tool === 'route' && kind === 'route') || (tool === 'region' && kind === 'region');
+}

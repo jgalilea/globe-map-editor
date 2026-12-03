@@ -1,0 +1,344 @@
+/**
+ * Draws the map plus every visible layer into an equirectangular canvas. The same picture is
+ * shown on the flat view, used as the globe texture and downloaded as PNG.
+ */
+import type { UV } from './geo';
+import { pathLength, pointAlong, polygonArea, polygonCentroid, samplePath } from './geo';
+import type { Dash, Item, LabelItem, Marker, Project, RegionItem, RouteItem } from './model';
+import { formatArea, formatDistance, formatDuration, resolveUnit, scaleBar, travelDays } from './units';
+
+export const REFERENCE_WIDTH = 2048;
+
+type Ctx = CanvasRenderingContext2D;
+
+export interface RenderOptions {
+  width: number;
+  height: number;
+  image: CanvasImageSource | null;
+  project: Project;
+  includeScale?: boolean;
+  /** Item ids not to draw (e.g. while hidden for editing). */
+  skip?: Set<string>;
+}
+
+export function renderComposite(ctx: Ctx, opts: RenderOptions): void {
+  const { width: W, height: H } = opts;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  if (opts.image) ctx.drawImage(opts.image, 0, 0, W, H);
+  else {
+    ctx.fillStyle = '#1b3a5c';
+    ctx.fillRect(0, 0, W, H);
+  }
+  const s = W / REFERENCE_WIDTH;
+  for (const layer of opts.project.layers) {
+    if (!layer.visible || layer.opacity <= 0) continue;
+    ctx.save();
+    ctx.globalAlpha = layer.opacity;
+    for (const item of layer.items) {
+      if (opts.skip?.has(item.id)) continue;
+      for (const off of wrapOffsets(item)) {
+        ctx.save();
+        ctx.translate(off * W, 0);
+        drawItem(ctx, item, W, H, s, opts.project);
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+  if (opts.includeScale && opts.project.settings.showScale) drawScaleBar(ctx, W, H, opts.project, W, s);
+  ctx.restore();
+}
+
+/** Horizontal copies (in map widths) needed so an item crossing the antimeridian shows on both sides. */
+export function wrapOffsets(item: Item): number[] {
+  let min: number;
+  let max: number;
+  if (item.kind === 'label') {
+    min = item.u - 0.15;
+    max = item.u + 0.15;
+  } else {
+    min = Math.min(...item.points.map((p) => p.u)) - 0.05;
+    max = Math.max(...item.points.map((p) => p.u)) + 0.05;
+  }
+  const out: number[] = [];
+  for (let k = -2; k <= 2; k++) if (max + k > 0 && min + k < 1) out.push(k);
+  return out;
+}
+
+function drawItem(ctx: Ctx, item: Item, W: number, H: number, s: number, project: Project): void {
+  if (item.kind === 'label') drawLabel(ctx, item, W, H, s);
+  else if (item.kind === 'route') drawRoute(ctx, item, W, H, s, project);
+  else drawRegion(ctx, item, W, H, s, project);
+}
+
+function setDash(ctx: Ctx, dash: Dash, width: number): void {
+  if (dash === 'dashed') ctx.setLineDash([width * 4, width * 2.5]);
+  else if (dash === 'dotted') ctx.setLineDash([0.01, width * 2.2]);
+  else ctx.setLineDash([]);
+}
+
+function tracePath(ctx: Ctx, pts: UV[], W: number, H: number): void {
+  ctx.beginPath();
+  pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.u * W, p.v * H) : ctx.lineTo(p.u * W, p.v * H)));
+}
+
+export function labelFont(l: LabelItem, s: number): string {
+  return `${l.italic ? 'italic ' : ''}${l.bold ? 'bold ' : ''}${Math.max(1, l.size * s)}px ${l.font}`;
+}
+
+export function labelDisplayText(l: LabelItem): string {
+  return l.uppercase ? l.text.toUpperCase() : l.text;
+}
+
+/** Draws text with letter spacing and a halo, centred on (0,0). Returns its width. */
+function haloText(ctx: Ctx, text: string, size: number, spacing: number, color: string, halo: string): number {
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  const chars = [...text];
+  const widths = chars.map((c) => ctx.measureText(c).width);
+  const total = widths.reduce((a, b) => a + b, 0) + spacing * Math.max(0, chars.length - 1);
+  const draw = (fn: (c: string, x: number) => void) => {
+    let x = -total / 2;
+    chars.forEach((c, i) => {
+      fn(c, x);
+      x += widths[i] + spacing;
+    });
+  };
+  ctx.textAlign = 'left';
+  if (halo && halo !== 'transparent') {
+    ctx.strokeStyle = halo;
+    ctx.lineWidth = Math.max(2, size * 0.22);
+    draw((c, x) => ctx.strokeText(c, x, 0));
+  }
+  ctx.fillStyle = color;
+  draw((c, x) => ctx.fillText(c, x, 0));
+  return total;
+}
+
+function drawMarker(ctx: Ctx, marker: Marker, r: number, color: string, halo: string): void {
+  if (marker === 'none') return;
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.strokeStyle = halo;
+  ctx.lineWidth = Math.max(1, r * 0.45);
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  if (marker === 'dot') ctx.arc(0, 0, r, 0, Math.PI * 2);
+  else if (marker === 'square') ctx.rect(-r, -r, 2 * r, 2 * r);
+  else if (marker === 'star') {
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      const rr = i % 2 === 0 ? r * 1.6 : r * 0.7;
+      ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+    }
+    ctx.closePath();
+  } else if (marker === 'castle') {
+    const w = r * 1.4;
+    ctx.moveTo(-w, r);
+    ctx.lineTo(-w, -r);
+    ctx.lineTo(-w / 2, -r);
+    ctx.lineTo(-w / 2, -r / 3);
+    ctx.lineTo(w / 2, -r / 3);
+    ctx.lineTo(w / 2, -r);
+    ctx.lineTo(w, -r);
+    ctx.lineTo(w, r);
+    ctx.closePath();
+  }
+  ctx.stroke();
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Size in map pixels of a label's text box (used for hit testing). */
+export function measureLabel(
+  ctx: Ctx,
+  l: LabelItem,
+  s: number,
+): { left: number; right: number; h: number; textOffsetX: number } {
+  ctx.save();
+  ctx.font = labelFont(l, s);
+  const text = labelDisplayText(l);
+  const chars = [...text];
+  const w = chars.reduce((a, c) => a + ctx.measureText(c).width, 0) + l.spacing * s * Math.max(0, chars.length - 1);
+  ctx.restore();
+  const h = l.size * s * 1.2;
+  if (l.marker === 'none') return { left: -w / 2, right: w / 2, h, textOffsetX: 0 };
+  const textOffsetX = l.size * s * 0.5 + w / 2 + 4 * s;
+  return { left: -l.size * s * 0.5, right: textOffsetX + w / 2, h, textOffsetX };
+}
+
+function drawLabel(ctx: Ctx, l: LabelItem, W: number, H: number, s: number): void {
+  ctx.save();
+  ctx.translate(l.u * W, l.v * H);
+  ctx.rotate((l.rotation * Math.PI) / 180);
+  const size = l.size * s;
+  ctx.font = labelFont(l, s);
+  const text = labelDisplayText(l);
+  if (l.marker !== 'none') {
+    drawMarker(ctx, l.marker, Math.max(2, size * 0.28), l.color, l.halo);
+    const { textOffsetX } = measureLabel(ctx, l, s);
+    ctx.translate(textOffsetX, 0);
+  }
+  haloText(ctx, text, size, l.spacing * s, l.color, l.halo);
+  ctx.restore();
+}
+
+function drawArrowHead(ctx: Ctx, x: number, y: number, angle: number, size: number, color: string): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.setLineDash([]);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(size, 0);
+  ctx.lineTo(-size * 0.6, size * 0.7);
+  ctx.lineTo(-size * 0.6, -size * 0.7);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+export function routeInfoText(r: RouteItem, project: Project): string {
+  const unit = resolveUnit(project.settings);
+  const km = pathLength(r.points, r.smooth, project.settings.radiusKm);
+  const parts: string[] = [];
+  if (r.showName && r.name) parts.push(r.name);
+  if (r.showDistance) parts.push(formatDistance(km, unit));
+  if (r.showDuration) parts.push(formatDuration(travelDays(km, r.kmPerDay)));
+  return parts.join(' · ');
+}
+
+export function regionInfoText(r: RegionItem, project: Project): string[] {
+  const unit = resolveUnit(project.settings);
+  const lines: string[] = [];
+  if (r.showName && r.name) lines.push(r.name);
+  if (r.showArea) lines.push(formatArea(polygonArea(r.points, project.settings.radiusKm, r.smooth), unit));
+  return lines;
+}
+
+function drawRoute(ctx: Ctx, r: RouteItem, W: number, H: number, s: number, project: Project): void {
+  const pts = samplePath(r.points, r.smooth, false);
+  if (pts.length < 2) return;
+  const width = Math.max(0.5, r.width * s);
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  // Soft outline so the route reads on any background.
+  tracePath(ctx, pts, W, H);
+  ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+  ctx.lineWidth = width + 2.5 * s;
+  setDash(ctx, r.dash, width);
+  ctx.stroke();
+  tracePath(ctx, pts, W, H);
+  ctx.strokeStyle = r.color;
+  ctx.lineWidth = width;
+  ctx.stroke();
+  // End points.
+  ctx.setLineDash([]);
+  ctx.fillStyle = r.color;
+  const a = pts[0];
+  ctx.beginPath();
+  ctx.arc(a.u * W, a.v * H, width * 1.4, 0, Math.PI * 2);
+  ctx.fill();
+  const last = pts[pts.length - 1];
+  const prev = pts[pts.length - 2];
+  if (r.arrow) {
+    const ang = Math.atan2((last.v - prev.v) * H, (last.u - prev.u) * W);
+    drawArrowHead(ctx, last.u * W, last.v * H, ang, width * 3 + 4 * s, r.color);
+  } else {
+    ctx.beginPath();
+    ctx.arc(last.u * W, last.v * H, width * 1.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const info = routeInfoText(r, project);
+  if (info) {
+    const { p, angle } = pointAlong(pts, 0.5);
+    let ang = Math.atan2(Math.sin(angle) * H, Math.cos(angle) * W);
+    if (ang > Math.PI / 2) ang -= Math.PI;
+    if (ang < -Math.PI / 2) ang += Math.PI;
+    ctx.translate(p.u * W, p.v * H);
+    ctx.rotate(ang);
+    ctx.translate(0, -(width + 10 * s));
+    const size = 13 * s;
+    ctx.font = `bold ${size}px system-ui, sans-serif`;
+    haloText(ctx, info, size, 0, r.color, '#ffffff');
+  }
+  ctx.restore();
+}
+
+function drawRegion(ctx: Ctx, r: RegionItem, W: number, H: number, s: number, project: Project): void {
+  const pts = samplePath(r.points, r.smooth, true);
+  if (pts.length < 4) return;
+  ctx.save();
+  tracePath(ctx, pts, W, H);
+  ctx.closePath();
+  if (r.fillOpacity > 0) {
+    ctx.globalAlpha *= r.fillOpacity;
+    ctx.fillStyle = r.fill;
+    ctx.fill();
+    ctx.globalAlpha /= r.fillOpacity;
+  }
+  if (r.strokeWidth > 0) {
+    const w = r.strokeWidth * s;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    setDash(ctx, r.dash, w);
+    ctx.strokeStyle = r.stroke;
+    ctx.lineWidth = w;
+    ctx.stroke();
+  }
+  const lines = regionInfoText(r, project);
+  if (lines.length) {
+    const c = polygonCentroid(r.points);
+    ctx.translate(c.u * W, c.v * H);
+    lines.forEach((line, i) => {
+      const size = (i === 0 && r.showName ? r.labelSize : r.labelSize * 0.6) * s;
+      ctx.font = `${i === 0 && r.showName ? 'bold ' : ''}${size}px Georgia, serif`;
+      haloText(ctx, line, size, i === 0 && r.showName ? size * 0.12 : 0, r.labelColor, 'rgba(0,0,0,0.65)');
+      ctx.translate(0, size * 1.15);
+    });
+  }
+  ctx.restore();
+}
+
+/**
+ * Scale bar in the bottom-left corner. `mapWidthPx` is how many pixels of `ctx` the full map
+ * width occupies (differs from the canvas width on a zoomed view).
+ */
+export function drawScaleBar(ctx: Ctx, canvasW: number, canvasH: number, project: Project, mapWidthPx: number, s = 1): void {
+  const unit = resolveUnit(project.settings);
+  const bar = scaleBar(mapWidthPx, project.settings.radiusKm, unit, Math.min(canvasW * 0.18, 260 * Math.max(s, 0.6)));
+  if (!(bar.px > 0)) return;
+  const fs = Math.max(11, 13 * s);
+  const pad = 14 * Math.max(s, 0.8);
+  const h = Math.max(6, 7 * s);
+  const x = pad + 8;
+  const y = canvasH - pad - h - fs * 2.2;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.setLineDash([]);
+  ctx.fillStyle = 'rgba(255,255,255,0.82)';
+  ctx.fillRect(x - 8, y - fs * 1.6, bar.px + 16 + fs * 4, h + fs * 3.6);
+  const segs = 4;
+  for (let i = 0; i < segs; i++) {
+    ctx.fillStyle = i % 2 === 0 ? '#222' : '#fff';
+    ctx.fillRect(x + (bar.px / segs) * i, y, bar.px / segs, h);
+  }
+  ctx.strokeStyle = '#222';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x, y, bar.px, h);
+  ctx.fillStyle = '#222';
+  ctx.font = `${fs}px system-ui, sans-serif`;
+  ctx.textBaseline = 'bottom';
+  ctx.textAlign = 'left';
+  ctx.fillText('0', x - 3, y - 3);
+  ctx.textAlign = 'center';
+  ctx.fillText(bar.label, x + bar.px, y - 3);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.font = `${fs * 0.8}px system-ui, sans-serif`;
+  ctx.fillText('Escala en el ecuador', x, y + h + 4);
+  ctx.restore();
+}

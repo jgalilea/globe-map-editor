@@ -1,0 +1,166 @@
+import { describe, expect, it } from 'vitest';
+import {
+  addItem,
+  createLayer,
+  createProject,
+  findItem,
+  moveItemToLayer,
+  moveLayer,
+  newLabel,
+  newRegion,
+  newRoute,
+  parseProject,
+  parseProjectFile,
+  removeItem,
+  removeLayer,
+  serializeProjectFile,
+  targetLayerFor,
+} from '../../src/model';
+import { History } from '../../src/history';
+import { slugify } from '../../src/dom';
+
+const route = () => newRoute([{ u: 0.1, v: 0.5 }, { u: 0.2, v: 0.4 }]);
+const region = () => newRegion([{ u: 0.1, v: 0.1 }, { u: 0.2, v: 0.1 }, { u: 0.2, v: 0.2 }]);
+
+describe('project and layers', () => {
+  it('starts with continent, region, route and name layers', () => {
+    const p = createProject();
+    expect(p.layers.map((l) => [l.name, l.type])).toEqual([
+      ['Continentes', 'regions'],
+      ['Regiones', 'regions'],
+      ['Rutas', 'routes'],
+      ['Nombres', 'labels'],
+    ]);
+    expect(p.settings.radiusKm).toBe(6371);
+  });
+
+  it('puts items into the preferred layer only when the type matches', () => {
+    const p = createProject();
+    const continents = p.layers[0];
+    const names = p.layers[3];
+    const r = region();
+    expect(addItem(p, r, continents.id)).toBe(continents);
+    // A label cannot go into a region layer → falls back to the top-most label layer.
+    const l = newLabel(0.5, 0.5, 'Eldoria');
+    expect(addItem(p, l, continents.id)).toBe(names);
+    expect(findItem(p, l.id)?.layer).toBe(names);
+  });
+
+  it('creates a layer when none of the right type exists', () => {
+    const p = createProject();
+    p.layers = p.layers.filter((l) => l.type !== 'routes');
+    const layer = targetLayerFor(p, 'route');
+    expect(layer.type).toBe('routes');
+    expect(p.layers).toContain(layer);
+  });
+
+  it('reorders, removes and moves between layers', () => {
+    const p = createProject();
+    const [a, b] = p.layers;
+    expect(moveLayer(p, a.id, 1)).toBe(true);
+    expect(p.layers[1]).toBe(a);
+    expect(moveLayer(p, p.layers[0].id, -1)).toBe(false);
+    const r = region();
+    addItem(p, r, b.id);
+    expect(moveItemToLayer(p, r.id, a.id)).toBe(true);
+    expect(findItem(p, r.id)?.layer).toBe(a);
+    expect(moveItemToLayer(p, r.id, p.layers[3].id)).toBe(false); // labels layer
+    expect(removeItem(p, r.id)).toBe(true);
+    expect(findItem(p, r.id)).toBeNull();
+    expect(removeLayer(p, a.id)).toBe(true);
+    expect(p.layers).toHaveLength(3);
+  });
+
+  it('label presets style continents and cities differently', () => {
+    const c = newLabel(0, 0, 'Norland', 'continent');
+    const city = newLabel(0, 0, 'Villa', 'city');
+    expect(c.uppercase).toBe(true);
+    expect(c.size).toBeGreaterThan(city.size);
+    expect(city.marker).toBe('dot');
+  });
+});
+
+describe('serialisation', () => {
+  it('round-trips a project file with every item kind', () => {
+    const p = createProject('Aerth');
+    addItem(p, newLabel(0.3, 0.4, 'Capital', 'capital'));
+    addItem(p, route());
+    addItem(p, region());
+    p.layers.push(createLayer('labels', 'Extra'));
+    p.settings.unit = 'custom';
+    p.settings.customUnitName = 'leguas élficas';
+    const text = serializeProjectFile(p, 'data:image/png;base64,AAAA', null);
+    const back = parseProjectFile(text);
+    expect(back.project).toEqual(p);
+    expect(back.image).toBe('data:image/png;base64,AAAA');
+  });
+
+  it('sanitises bad input', () => {
+    const p = parseProject({
+      name: 'X',
+      layers: [
+        {
+          type: 'routes',
+          items: [
+            { kind: 'route', points: [{ u: 0, v: 0 }] }, // too few points → dropped
+            { kind: 'label', text: 'wrong layer' }, // wrong kind → dropped
+            { kind: 'route', points: [{ u: 0, v: 0 }, { u: 'x', v: 1 }, { u: 1, v: 1 }], dash: 'wavy' },
+          ],
+        },
+        { type: 'nonsense', opacity: 7 },
+      ],
+      settings: { radiusKm: -5 },
+    });
+    expect(p.layers[0].items).toHaveLength(1);
+    const r = p.layers[0].items[0];
+    expect(r.kind === 'route' && r.points.length).toBe(2);
+    expect(r.kind === 'route' && r.dash).toBe('dashed');
+    expect(p.layers[1].type).toBe('labels');
+    expect(p.layers[1].opacity).toBe(1);
+    expect(p.settings.radiusKm).toBe(6371);
+  });
+
+  it('rejects files that are not projects', () => {
+    expect(() => parseProjectFile('not json')).toThrow(/JSON/);
+    expect(() => parseProjectFile('{"app":"other"}')).toThrow(/proyecto/);
+    expect(() => parseProject({ foo: 1 })).toThrow();
+  });
+
+  it('ignores non-image data URLs', () => {
+    const text = JSON.stringify({ app: 'globe-map-editor', project: createProject(), image: 'javascript:alert(1)', seed: 3 });
+    const f = parseProjectFile(text);
+    expect(f.image).toBeNull();
+    expect(f.seed).toBe(3);
+  });
+});
+
+describe('history', () => {
+  it('undoes and redoes snapshots', () => {
+    const h = new History('a');
+    expect(h.canUndo).toBe(false);
+    h.push('b');
+    h.push('c');
+    expect(h.push('c')).toBe(false);
+    expect(h.undo()).toBe('b');
+    expect(h.undo()).toBe('a');
+    expect(h.undo()).toBeNull();
+    expect(h.redo()).toBe('b');
+    h.push('d');
+    expect(h.canRedo).toBe(false);
+  });
+
+  it('respects the size limit', () => {
+    const h = new History('0', 3);
+    for (let i = 1; i <= 10; i++) h.push(String(i));
+    let n = 0;
+    while (h.undo() !== null) n++;
+    expect(n).toBe(3);
+  });
+});
+
+describe('slugify', () => {
+  it('builds safe file names', () => {
+    expect(slugify('Reino de Ñandú: Año 3')).toBe('reino-de-nandu-ano-3');
+    expect(slugify('***')).toBe('mapa');
+  });
+});

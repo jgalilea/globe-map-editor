@@ -1,0 +1,35 @@
+{
+  "name": "globe-map-editor",
+  "version": "1.0.0",
+  "description": "Convierte mapas de fantasía o ciencia ficción en planetas 3D editables: nombres, rutas, regiones, escala, capas y GIF animado.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && node scripts/build-all.mjs",
+    "preview": "vite preview --port 4791 --strictPort",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "test:all": "npm run typecheck && npm test && npm run build && npm run test:e2e"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jgalilea/globe-map-editor.git"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "gifenc": "^1.0.3",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^26.6.11",
+    "@types/three": "^0.187.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vite-plugin-singlefile": "^2.3.4",
+    "vitest": "^5.1.2"
+  }
+}
