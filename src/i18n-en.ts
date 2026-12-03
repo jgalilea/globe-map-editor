@@ -16,6 +16,13 @@ export const EN: Record<string, string> = {
   'Clic dentro de una zona del mapa (continente, mar, país…) para crear una región que sigue sus bordes. Ajusta la tolerancia si se queda corta o se desborda.':
     'Click inside an area of the map (continent, sea, country…) to create a region that follows its borders. Adjust the tolerance if it stops short or spills over.',
   'Clic para medir distancias entre puntos (también el área encerrada). Esc borra la medición.': 'Click to measure distances between points (and the enclosed area). Esc clears the measurement.',
+  'Toca para seleccionar. Arrastra los puntos para editarlos; mantén pulsado un punto para borrarlo. Arrastra para mover el mapa y pellizca para hacer zoom.':
+    'Tap to select. Drag points to edit them; touch and hold a point to delete it. Drag to move the map and pinch to zoom.',
+  'Toca el mapa para colocar un nombre y escribe el texto en el panel de propiedades.': 'Tap the map to place a name and type its text in the properties panel.',
+  'Toca para añadir puntos y pulsa «Terminar» al acabar.': 'Tap to add points and press “Finish” when you are done.',
+  'Toca para añadir vértices y pulsa «Terminar» para cerrar la región.': 'Tap to add vertices and press “Finish” to close the region.',
+  'Toca dentro de una zona del mapa para crear una región que sigue sus bordes.': 'Tap inside an area of the map to create a region that follows its borders.',
+  'Toca dos o más puntos para medir la distancia.': 'Tap two or more points to measure the distance.',
   'Seleccionar y editar': 'Select and edit',
   'Añadir nombre': 'Add a name',
   'Dibujar ruta': 'Draw a route',
@@ -30,6 +37,10 @@ export const EN: Record<string, string> = {
   'Borrar un punto': 'Delete a point',
   'Deshacer / rehacer': 'Undo / redo',
   Rueda: 'Wheel',
+  Pellizcar: 'Pinch',
+  'Zoom (pantalla táctil)': 'Zoom (touch screen)',
+  'Mantener pulsado un punto': 'Touch and hold a point',
+  'Borrarlo (pantalla táctil)': 'Delete it (touch screen)',
   'Sube un mapa en proyección equirectangular (proporción 2:1) para que envuelva el planeta sin deformarse.': 'Upload a map in equirectangular projection (2:1 ratio) so it wraps the planet without distortion.',
 
   // Messages
@@ -267,6 +278,10 @@ export const EN: Record<string, string> = {
   'Ángulo cámara': 'Camera angle',
   'Crear GIF': 'Create GIF',
   Cancelar: 'Cancel',
+  Cerrar: 'Close',
+  Terminar: 'Finish',
+  'Quitar el último punto': 'Remove the last point',
+  'Último punto': 'Last point',
   'Vista previa del GIF': 'GIF preview',
   '{0}-planeta.gif': '{0}-planet.gif',
   'Descargar GIF ({0} MB)': 'Download GIF ({0} MB)',

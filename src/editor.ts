@@ -42,6 +42,12 @@ interface Drag {
 
 const HANDLE_R = 7;
 const CLICK_SLOP = 5;
+/** Touch: bigger handles and more room for a finger that moves a little while tapping. */
+const TOUCH_HANDLE_R = 11;
+const TOUCH_HIT_R = 22;
+const TOUCH_CLICK_SLOP = 12;
+/** Touch and hold a vertex this long to delete it (the touch version of Alt+click). */
+const LONG_PRESS_MS = 600;
 
 export class Editor {
   tool: Tool = 'select';
@@ -95,7 +101,15 @@ export class Editor {
     el.addEventListener('pointerdown', (e) => this.onDown(view, local(e), e), { capture: true });
     el.addEventListener('pointermove', (e) => this.onMove(view, local(e), e), { capture: true });
     el.addEventListener('pointerup', (e) => this.onUp(view, local(e), e), { capture: true });
-    el.addEventListener('pointercancel', () => this.endDrag(view), { capture: true });
+    el.addEventListener(
+      'pointercancel',
+      (e) => {
+        this.pointers.delete(e.pointerId);
+        this.down = null;
+        this.endDrag(view);
+      },
+      { capture: true },
+    );
     el.addEventListener('pointerleave', () => {
       this.hover = null;
       this.host.cursorMoved(null);
@@ -143,6 +157,26 @@ export class Editor {
       this.host.measureChanged();
     } else if (this.selectedId) this.select(null);
     else this.setTool('select');
+    this.host.redrawOverlay();
+  }
+
+  /** Points of the route/region being drawn (for the on-screen Finish/Cancel buttons). */
+  get drawingCount(): number {
+    return this.drawing.length;
+  }
+
+  /** Removes the last point of the path being drawn (or of the measurement). */
+  undoPoint(): void {
+    if (this.drawing.length) this.drawing.pop();
+    else if (this.measure.length) {
+      this.measure.pop();
+      this.host.measureChanged();
+    }
+    this.host.redrawOverlay();
+  }
+
+  cancelDrawing(): void {
+    this.drawing = [];
     this.host.redrawOverlay();
   }
 
@@ -314,7 +348,8 @@ export class Editor {
       this.eachCopy(view, () => {
         const dense = item.kind !== 'label' && item.points.length > 40;
         const hs = this.handlesFor(view, item).filter((h) => !dense || h.kind !== 'mid').reverse();
-        return hs.find((h) => Math.hypot(h.at.x - pos.x, h.at.y - pos.y) <= HANDLE_R + 3) ?? null;
+        const r = this.coarse ? TOUCH_HIT_R : HANDLE_R + 3;
+        return hs.find((h) => Math.hypot(h.at.x - pos.x, h.at.y - pos.y) <= r) ?? null;
       }) ?? null
     );
   }
@@ -365,8 +400,27 @@ export class Editor {
 
   // -------------------------------------------------------- pointer events
 
+  /** True while the last pointer used was a finger or pen (sizes handles for touch). */
+  coarse = false;
+  /** Pointers currently down: a second finger means a pinch, not an edit. */
+  private pointers = new Set<number>();
+  private longPress = 0;
+
   private onDown(view: MapView, pos: XY, e: PointerEvent): void {
     if (e.button !== 0) return;
+    const coarse = e.pointerType === 'touch' || e.pointerType === 'pen';
+    if (coarse !== this.coarse) {
+      this.coarse = coarse;
+      this.host.redrawOverlay();
+    }
+    this.pointers.add(e.pointerId);
+    if (this.pointers.size > 1) {
+      // Pinch / two-finger pan: forget the first finger's tap or drag.
+      clearTimeout(this.longPress);
+      this.down = null;
+      if (this.drag) this.endDrag(view);
+      return;
+    }
     this.down = { x: pos.x, y: pos.y, view, id: e.pointerId };
     if (this.tool !== 'select') return;
     const uv = view.screenToUV(pos.x, pos.y);
@@ -380,6 +434,18 @@ export class Editor {
         return;
       }
       this.startDrag(view, e, { kind: handle.kind, itemId: item.id, index: handle.index, startUV: uv ?? { u: 0, v: 0 } });
+      if (coarse && handle.kind === 'vertex') {
+        clearTimeout(this.longPress);
+        this.longPress = window.setTimeout(() => {
+          const d = this.drag;
+          if (!d || d.moved || d.itemId !== item.id) return;
+          this.drag = null;
+          this.down = null;
+          view.setNavigationEnabled(true);
+          this.removeVertex(item.id, handle.index);
+          navigator.vibrate?.(30);
+        }, LONG_PRESS_MS);
+      }
       return;
     }
     if (item && uv && this.eachCopy(view, () => this.hitsItem(view, item, pos, uv))) {
@@ -409,6 +475,8 @@ export class Editor {
       const found = findItem(this.project, d.itemId);
       if (!found) return;
       const item = found.item;
+      // A finger trembles: only start moving after a few pixels (keeps long-press possible).
+      if (!d.moved && this.coarse && this.down && Math.hypot(pos.x - this.down.x, pos.y - this.down.y) < TOUCH_CLICK_SLOP) return;
       d.moved = true;
       if (item.kind === 'label') {
         const p = unwrapNear(d.original[0], uv);
@@ -450,6 +518,7 @@ export class Editor {
   }
 
   private endDrag(view: MapView): void {
+    clearTimeout(this.longPress);
     view.setNavigationEnabled(true);
     const d = this.drag;
     this.drag = null;
@@ -457,6 +526,13 @@ export class Editor {
   }
 
   private onUp(view: MapView, pos: XY, e: PointerEvent): void {
+    const multi = this.pointers.size > 1;
+    this.pointers.delete(e.pointerId);
+    clearTimeout(this.longPress);
+    if (multi) {
+      this.down = null;
+      return;
+    }
     const down = this.down;
     this.down = null;
     if (this.drag) {
@@ -465,7 +541,7 @@ export class Editor {
     }
     view.setNavigationEnabled(true);
     if (!down || down.view !== view || e.button !== 0) return;
-    if (Math.hypot(pos.x - down.x, pos.y - down.y) > CLICK_SLOP) return;
+    if (Math.hypot(pos.x - down.x, pos.y - down.y) > (this.coarse ? TOUCH_CLICK_SLOP : CLICK_SLOP)) return;
     const uv = view.screenToUV(pos.x, pos.y);
     this.click(view, pos, uv);
   }
@@ -485,7 +561,7 @@ export class Editor {
         if (!uv) return;
         const n = this.drawing.length;
         if (n >= (this.tool === 'route' ? 2 : 3)) {
-          const near = (p: XY | null) => !!p && Math.hypot(p.x - pos.x, p.y - pos.y) <= HANDLE_R + 2;
+          const near = (p: XY | null) => !!p && Math.hypot(p.x - pos.x, p.y - pos.y) <= (this.coarse ? TOUCH_HIT_R : HANDLE_R + 2);
           const closes = this.eachCopy(view, () => {
             const last = this.scr(view, this.drawing[n - 1], this.drawing[0].u);
             const first = this.scr(view, this.drawing[0], this.drawing[0].u);
@@ -579,15 +655,16 @@ export class Editor {
         ctx.stroke();
         continue;
       }
+      const R = this.coarse ? TOUCH_HANDLE_R : HANDLE_R;
       if (h.kind === 'mid') {
-        ctx.arc(h.at.x, h.at.y, HANDLE_R - 2.5, 0, Math.PI * 2);
+        ctx.arc(h.at.x, h.at.y, R - 2.5, 0, Math.PI * 2);
         ctx.fillStyle = 'rgba(0,224,255,0.35)';
         ctx.fill();
         ctx.strokeStyle = '#00e0ff';
         ctx.lineWidth = 1.5;
         ctx.stroke();
       } else {
-        ctx.arc(h.at.x, h.at.y, HANDLE_R - 1, 0, Math.PI * 2);
+        ctx.arc(h.at.x, h.at.y, R - 1, 0, Math.PI * 2);
         ctx.fillStyle = '#ffffff';
         ctx.fill();
         ctx.strokeStyle = '#0077aa';

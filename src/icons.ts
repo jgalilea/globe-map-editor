@@ -1,11 +1,13 @@
 /**
  * Tabler Icons (https://tabler.io/icons, MIT), bundled as inline SVG so they work offline.
  */
+import adjustmentsHorizontal from '@tabler/icons/outline/adjustments-horizontal.svg?raw';
 import arrowBackUp from '@tabler/icons/outline/arrow-back-up.svg?raw';
 import arrowDown from '@tabler/icons/outline/arrow-down.svg?raw';
 import arrowForwardUp from '@tabler/icons/outline/arrow-forward-up.svg?raw';
 import arrowUp from '@tabler/icons/outline/arrow-up.svg?raw';
 import arrowsMaximize from '@tabler/icons/outline/arrows-maximize.svg?raw';
+import check from '@tabler/icons/outline/check.svg?raw';
 import deviceFloppy from '@tabler/icons/outline/device-floppy.svg?raw';
 import dice5 from '@tabler/icons/outline/dice-5.svg?raw';
 import download from '@tabler/icons/outline/download.svg?raw';
@@ -20,6 +22,7 @@ import polygon from '@tabler/icons/outline/polygon.svg?raw';
 import restore from '@tabler/icons/outline/restore.svg?raw';
 import route from '@tabler/icons/outline/route.svg?raw';
 import rulerMeasure from '@tabler/icons/outline/ruler-measure.svg?raw';
+import stack2 from '@tabler/icons/outline/stack-2.svg?raw';
 import trash from '@tabler/icons/outline/trash.svg?raw';
 import typography from '@tabler/icons/outline/typography.svg?raw';
 import upload from '@tabler/icons/outline/upload.svg?raw';
@@ -29,6 +32,9 @@ import worldDownload from '@tabler/icons/outline/world-download.svg?raw';
 import x from '@tabler/icons/outline/x.svg?raw';
 
 const ICONS = {
+  'adjustments-horizontal': adjustmentsHorizontal,
+  check,
+  'stack-2': stack2,
   'arrow-back-up': arrowBackUp,
   'arrow-down': arrowDown,
   'arrow-forward-up': arrowForwardUp,
@@ -79,7 +85,10 @@ export function icon(name: IconName, size = 16): SVGSVGElement {
   return el;
 }
 
-/** Icon followed by a text label, for button contents. */
+/** Icon followed by a text label, for button contents (the label hides on narrow screens). */
 export function withIcon(name: IconName, text: string): Array<Node | string> {
-  return [icon(name), text];
+  const label = document.createElement('span');
+  label.className = 'btn-label';
+  label.textContent = text;
+  return [icon(name), label];
 }

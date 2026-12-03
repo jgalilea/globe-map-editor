@@ -19,6 +19,7 @@ Aplicación web que convierte la imagen de un mapa (fantasía, ciencia ficción�
 - **GIF animado** del planeta girando (se puede descargar o eliminar y generar otro): tamaño, velocidad (también en sentido inverso), fotogramas por segundo, inclinación del eje y ángulo de la cámara. Cada GIF da exactamente una vuelta y se repite sin cortes.
 - **Exportación**: mapa plano en PNG con todas las ediciones y la escala, imagen del globo (desde cualquier vista), y proyecto `.json` (guarda la imagen y las capas) para seguir editando después.
 - Deshacer y rehacer (Ctrl+Z / Ctrl+Y).
+- **Móvil y tablet**: pensada para escritorio, pero también se usa con el dedo. En pantallas estrechas (móvil o tablet en vertical) los paneles de capas y propiedades se abren como cajones con los botones de la izquierda del mapa, y la barra superior se desplaza hacia los lados. Mientras dibujas aparecen los botones **Terminar**, **Último punto** y **Cancelar** (equivalen a Intro, quitar el último punto y Esc). Se pellizca para hacer zoom, se arrastra para mover el mapa, se mantiene pulsado un punto para borrarlo, y los puntos de control son más grandes al tocar. En tablet horizontal se ven los tres paneles como en el escritorio.
 
 Las distancias se calculan sobre la esfera siguiendo el trazado dibujado. Las áreas se calculan con exactitud para polígonos dibujados sobre el mapa equirectangular (teorema de Green).
 

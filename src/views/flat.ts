@@ -25,6 +25,9 @@ export class FlatView implements MapView {
   /** Called when `lonShift` changes. */
   onShiftChange: (() => void) | null = null;
   private drag: { x: number; y: number; ox: number; oy: number; shift: number; id: number } | null = null;
+  /** Fingers on the map, for pinch-zoom and two-finger pan. */
+  private touches = new Map<number, { x: number; y: number }>();
+  private pinch: { dist: number; mx: number; my: number } | null = null;
 
   constructor(
     container: HTMLElement,
@@ -74,6 +77,9 @@ export class FlatView implements MapView {
     const w = Math.max(1, this.width);
     const h = Math.max(1, this.height);
     this.mapW = Math.min(w * 0.96, h * 0.96 * 2);
+    // Tall, narrow screens (phones in portrait): a map fitted to the width would be a thin
+    // strip. Make it fill most of the height instead; drag sideways to see the rest.
+    if (h > w * 1.2) this.mapW = Math.min(h * 0.75 * 2, w * 3);
     this.ox = (w - this.mapW) / 2;
     this.oy = (h - this.mapW / 2) / 2;
     this.requestRender();
@@ -105,12 +111,40 @@ export class FlatView implements MapView {
     this.zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.0015));
   }
 
+  private local(e: PointerEvent): { x: number; y: number } {
+    const r = this.canvas.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+
+  private pinchState(): { dist: number; mx: number; my: number } {
+    const [a, b] = [...this.touches.values()];
+    return { dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+  }
+
   private onDown(e: PointerEvent): void {
+    if (e.pointerType !== 'mouse') {
+      this.touches.set(e.pointerId, this.local(e));
+      if (this.touches.size === 2) {
+        // Second finger: pinch-zoom and pan with two fingers (works while editing too).
+        this.drag = null;
+        this.pinch = this.pinchState();
+        return;
+      }
+    }
     if (!this.navEnabled || e.button !== 0) return;
     this.drag = { x: e.clientX, y: e.clientY, ox: this.ox, oy: this.oy, shift: this.lonShift, id: e.pointerId };
   }
 
   private onMove(e: PointerEvent): void {
+    if (this.touches.has(e.pointerId)) this.touches.set(e.pointerId, this.local(e));
+    if (this.pinch && this.touches.size >= 2) {
+      const now = this.pinchState();
+      this.ox += now.mx - this.pinch.mx;
+      this.oy += now.my - this.pinch.my;
+      this.zoomAt(now.mx, now.my, now.dist / this.pinch.dist);
+      this.pinch = now;
+      return;
+    }
     if (!this.drag || e.pointerId !== this.drag.id) return;
     if (!this.navEnabled) {
       this.drag = null;
@@ -132,6 +166,8 @@ export class FlatView implements MapView {
   }
 
   private onUp(e: PointerEvent): void {
+    this.touches.delete(e.pointerId);
+    if (this.touches.size < 2) this.pinch = null;
     if (this.drag && e.pointerId === this.drag.id) this.drag = null;
   }
 

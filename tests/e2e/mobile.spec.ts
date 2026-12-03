@@ -1,0 +1,146 @@
+import { devices, expect, test, type CDPSession, type Page } from '@playwright/test';
+import { appState } from './helpers';
+
+/** A device's screen, density and touch, in the Chromium these tests run on. */
+function device(name: string) {
+  const { defaultBrowserType: _browser, ...rest } = devices[name];
+  return { ...rest, locale: 'es-ES' };
+}
+
+const phone = device('Pixel 7');
+
+async function openOn(page: Page): Promise<void> {
+  await page.goto('/');
+  await page.waitForFunction(() => (window as any).__app?.isReady);
+}
+
+/** Screen point of a map position in the flat view. */
+async function at(page: Page, u: number, v: number): Promise<{ x: number; y: number }> {
+  const box = (await page.getByTestId('flat-view').boundingBox())!;
+  const f = await page.evaluate(() => {
+    const fl = (window as any).__app.flat;
+    return { ox: fl.ox, oy: fl.oy, w: fl.mapW, shift: fl.lonShift };
+  });
+  return { x: box.x + f.ox + (u - f.shift) * f.w, y: box.y + f.oy + (v * f.w) / 2 };
+}
+
+type Pt = { x: number; y: number };
+const touch = (cdp: CDPSession, type: 'touchStart' | 'touchMove' | 'touchEnd', points: Pt[]) =>
+  cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map((p, id) => ({ x: p.x, y: p.y, id })) });
+
+test.describe('móvil', () => {
+  test.use(phone);
+
+  test('la página cabe en la pantalla y los paneles se abren como cajones', async ({ page }) => {
+    await openOn(page);
+    // Nothing sticks out sideways: the top bar scrolls on its own.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    const vp = (await page.getByTestId('viewport').boundingBox())!;
+    expect(vp.width).toBeGreaterThan(380);
+    expect(vp.height).toBeGreaterThan(500);
+    // Panels start closed (off screen) and open from their buttons.
+    await expect(page.getByTestId('layers')).not.toBeInViewport();
+    await page.getByTestId('open-layers').tap();
+    await expect(page.getByTestId('layers')).toBeInViewport();
+    // (A moment later: the tap that opened it must not close it straight away.)
+    await page.waitForTimeout(500);
+    await page.getByTestId('drawer-backdrop').tap({ position: { x: 380, y: 400 } });
+    await expect(page.getByTestId('layers')).not.toBeInViewport();
+    await page.getByTestId('open-props').tap();
+    await expect(page.getByTestId('props')).toBeInViewport();
+    await page.getByTestId('close-right').tap();
+    await expect(page.getByTestId('props')).not.toBeInViewport();
+    // In portrait the flat map fills the height (wider than the screen; drag to see the rest).
+    expect(await appState<number>(page, 'app.flat.mapW')).toBeGreaterThan(vp.width);
+  });
+
+  test('dibuja una ruta con toques y la termina con el botón', async ({ page }) => {
+    await openOn(page);
+    await expect(page.getByTestId('hint')).toContainText('Toca');
+    await page.getByTestId('tool-route').tap();
+    await expect(page.getByTestId('draw-actions')).toBeHidden();
+    for (const [u, v] of [[0.45, 0.45], [0.5, 0.5], [0.55, 0.45]]) {
+      const p = await at(page, u, v);
+      await page.touchscreen.tap(p.x, p.y);
+    }
+    await expect(page.getByTestId('draw-actions')).toBeVisible();
+    await page.getByTestId('draw-undo').tap();
+    expect(await appState<number>(page, 'app.editor.drawingCount')).toBe(2);
+    await page.getByTestId('draw-finish').tap();
+    expect(await appState<number>(page, 'app.project.layers[2].items[0].points.length')).toBe(2);
+    await expect(page.getByTestId('draw-actions')).toBeHidden();
+  });
+
+  test('un nombre nuevo abre el panel de propiedades para escribirlo', async ({ page }) => {
+    await openOn(page);
+    await page.getByTestId('tool-label').tap();
+    const p = await at(page, 0.5, 0.5);
+    await page.touchscreen.tap(p.x, p.y);
+    await expect(page.getByTestId('label-text')).toBeInViewport();
+  });
+
+  test('pellizcar hace zoom en el mapa plano', async ({ page }) => {
+    await openOn(page);
+    const cdp = await page.context().newCDPSession(page);
+    const box = (await page.getByTestId('flat-view').boundingBox())!;
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
+    const before = await appState<number>(page, 'app.flat.mapW');
+    await touch(cdp, 'touchStart', [{ x: cx - 40, y: cy }, { x: cx + 40, y: cy }]);
+    for (let i = 1; i <= 5; i++) await touch(cdp, 'touchMove', [{ x: cx - 40 - i * 16, y: cy }, { x: cx + 40 + i * 16, y: cy }]);
+    await touch(cdp, 'touchEnd', []);
+    const after = await appState<number>(page, 'app.flat.mapW');
+    expect(after / before).toBeGreaterThan(1.8);
+    // The pinch did not add anything to the map.
+    expect(await appState<number>(page, 'app.project.layers.reduce((n, l) => n + l.items.length, 0)')).toBe(0);
+  });
+
+  test('mantener pulsado un punto lo borra', async ({ page }) => {
+    await openOn(page);
+    await page.evaluate(() => {
+      const app = (window as any).__app;
+      app.editor.setTool('route');
+      for (const p of [{ u: 0.45, v: 0.5 }, { u: 0.5, v: 0.45 }, { u: 0.55, v: 0.5 }]) app.editor.addPoint(p);
+      app.editor.finishDrawing();
+    });
+    const cdp = await page.context().newCDPSession(page);
+    // A tap first, so the editor knows a finger is used (bigger handles).
+    const empty = await at(page, 0.2, 0.8);
+    await page.touchscreen.tap(empty.x, empty.y);
+    await page.evaluate(() => (window as any).__app.editor.select((window as any).__app.project.layers[2].items[0].id));
+    const p = await at(page, 0.5, 0.45);
+    await touch(cdp, 'touchStart', [p]);
+    await page.waitForTimeout(900);
+    await touch(cdp, 'touchEnd', []);
+    expect(await appState<number>(page, 'app.project.layers[2].items[0].points.length')).toBe(2);
+  });
+});
+
+test.describe('tablet', () => {
+  test.use(device('iPad (gen 7) landscape'));
+
+  test('en horizontal se ven los dos paneles y nada se corta', async ({ page }) => {
+    await openOn(page);
+    await expect(page.getByTestId('layers')).toBeInViewport();
+    await expect(page.getByTestId('props')).toBeInViewport();
+    await expect(page.getByTestId('open-layers')).toBeHidden();
+    const fits = await page.evaluate(() =>
+      [...document.querySelectorAll('[data-testid=layer]')].every((l) => {
+        const del = l.querySelector('[data-testid=layer-delete]')!.getBoundingClientRect();
+        return del.right <= l.getBoundingClientRect().right;
+      }),
+    );
+    expect(fits).toBe(true);
+    // The hint does not cover the view buttons.
+    const hint = (await page.getByTestId('hint').boundingBox())!;
+    const buttons = (await page.getByTestId('fit-view').boundingBox())!;
+    expect(hint.y).toBeGreaterThan(buttons.y + buttons.height);
+  });
+});
+
+test('en escritorio no hay cajones ni botones táctiles', async ({ page }) => {
+  await openOn(page);
+  await expect(page.getByTestId('open-layers')).toBeHidden();
+  await expect(page.getByTestId('layers')).toBeInViewport();
+  await expect(page.getByTestId('hint')).toContainText('Clic');
+});

@@ -30,6 +30,13 @@ body {
   display: grid;
   grid-template-rows: auto 1fr;
   height: 100vh;
+  /* Mobile browsers: the visible height, without the address bar. */
+  height: 100dvh;
+}
+
+/* `hidden` always wins (some controls set their own display, e.g. customizable selects). */
+[hidden] {
+  display: none !important;
 }
 
 button,
@@ -369,6 +376,33 @@ aside.right {
 
 .layer-opts input[type='range'] {
   flex: 1;
+  min-width: 30px;
+}
+
+/* Narrow left column: a tighter row so the layer buttons stay inside. */
+@media (max-width: 1280px) {
+  .layer-opts {
+    gap: 3px;
+    padding: 0 6px 6px 6px;
+  }
+
+  .layer-opts input.exact {
+    width: 42px;
+  }
+
+  .layer-opts input[type='range'] {
+    min-width: 24px;
+  }
+
+  /* The "%" is also in the box's tooltip. */
+  .layer-opts button.icon {
+    min-width: 22px;
+    padding: 2px 3px;
+  }
+
+  .layer-opts .pct {
+    display: none;
+  }
 }
 
 .items {
@@ -505,7 +539,7 @@ kbd {
 
 @media (max-width: 1100px) {
   main {
-    grid-template-columns: 220px 1fr 270px;
+    grid-template-columns: 240px 1fr 260px;
   }
 }
 
@@ -840,4 +874,233 @@ button.danger svg.ti,
 
 .marker-select {
   width: 100%;
+}
+
+/* ---------- Drawing buttons (also the touch version of Enter / Backspace / Esc) ---------- */
+
+.draw-actions {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+  background: rgba(10, 14, 22, 0.88);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  z-index: 5;
+}
+
+.hint {
+  transition: opacity 0.4s;
+}
+
+.hint.faded {
+  opacity: 0;
+}
+
+/* ---------- Drawers (compact layout only) ---------- */
+
+.drawer-buttons,
+.drawer-close,
+.drawer-backdrop {
+  display: none;
+}
+
+/* ---------- Medium screens: tablets in landscape, small laptops ---------- */
+
+@media (max-width: 1280px) {
+  .topbar {
+    gap: 6px;
+  }
+
+  /* The map is narrow between the panels: the hint goes below the view buttons. */
+  .hint {
+    top: 58px;
+  }
+
+  /* Secondary actions as icons only (their name is in the tooltip). */
+  .topbar .actions .btn-label,
+  .topbar [data-testid='random-planet'] .btn-label {
+    display: none;
+  }
+}
+
+/* ---------- Compact: phones and tablets in portrait ---------- */
+
+@media (max-width: 900px) {
+  body {
+    font-size: 14px;
+  }
+
+  /* Text inputs at 16px: iOS does not zoom the page when they get focus. */
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  /* One row of icon buttons that scrolls sideways. */
+  .topbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 6px;
+    padding: 6px 8px;
+    scrollbar-width: none;
+  }
+
+  .topbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .topbar > * {
+    flex: none;
+  }
+
+  .topbar .btn-label,
+  .brand-name {
+    display: none;
+  }
+
+  .topbar .spacer {
+    display: none;
+  }
+
+  .topbar button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .project-name {
+    width: 120px;
+  }
+
+  main {
+    grid-template-columns: 1fr;
+    position: relative;
+  }
+
+  .viewport {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  aside {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: min(88vw, 360px);
+    z-index: 30;
+    transition: transform 0.25s ease;
+    box-shadow: 0 0 30px rgb(0 0 0 / 50%);
+  }
+
+  aside.left {
+    left: 0;
+    transform: translateX(-105%);
+  }
+
+  aside.right {
+    right: 0;
+    transform: translateX(105%);
+  }
+
+  aside.open {
+    transform: none;
+  }
+
+  .drawer-close {
+    display: inline-flex;
+    position: sticky;
+    top: 6px;
+    float: right;
+    margin: 6px 6px 0 0;
+    z-index: 2;
+    min-width: 36px;
+    min-height: 36px;
+  }
+
+  .drawer-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgb(0 0 0 / 45%);
+    z-index: 25;
+  }
+
+  main.drawer-open .drawer-backdrop {
+    display: block;
+  }
+
+  .drawer-buttons {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    position: absolute;
+    left: 10px;
+    top: 10px;
+    z-index: 4;
+  }
+
+  .drawer-buttons button {
+    min-width: 44px;
+    min-height: 44px;
+    background: rgba(29, 38, 56, 0.92);
+  }
+
+  /* The hint goes to the bottom, smaller, and fades after a few seconds. */
+  .hint {
+    top: auto;
+    bottom: 84px;
+    font-size: 12px;
+    max-width: calc(100% - 24px);
+    border-radius: 10px;
+  }
+
+  .statusbar {
+    display: none;
+  }
+
+  .view-buttons {
+    top: 10px;
+    right: 10px;
+  }
+
+  .view-buttons button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .draw-actions button {
+    min-height: 44px;
+  }
+
+  /* Bigger touch targets in the panels. */
+  .panel > summary {
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+
+  input[type='checkbox'] {
+    width: 20px;
+    height: 20px;
+  }
+
+  input[type='range'] {
+    min-height: 28px;
+  }
+
+  .field {
+    grid-template-columns: 96px 1fr auto auto;
+  }
+
+  .field-text,
+  .field-textarea {
+    grid-template-columns: 96px 1fr;
+  }
+
+  .toast {
+    bottom: 80px;
+    max-width: calc(100vw - 24px);
+  }
 }

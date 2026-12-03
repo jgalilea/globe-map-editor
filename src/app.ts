@@ -85,6 +85,19 @@ const HINTS: Record<Tool, string> = {
   measure: t('Clic para medir distancias entre puntos (también el área encerrada). Esc borra la medición.'),
 };
 
+/** The same hints for touch screens (tap, hold, pinch and the on-screen buttons). */
+const TOUCH_HINTS: Record<Tool, string> = {
+  select: t('Toca para seleccionar. Arrastra los puntos para editarlos; mantén pulsado un punto para borrarlo. Arrastra para mover el mapa y pellizca para hacer zoom.'),
+  label: t('Toca el mapa para colocar un nombre y escribe el texto en el panel de propiedades.'),
+  route: t('Toca para añadir puntos y pulsa «Terminar» al acabar.'),
+  region: t('Toca para añadir vértices y pulsa «Terminar» para cerrar la región.'),
+  wand: t('Toca dentro de una zona del mapa para crear una región que sigue sus bordes.'),
+  measure: t('Toca dos o más puntos para medir la distancia.'),
+};
+
+/** Touch is the main input (phones, tablets). */
+const touchFirst = (): boolean => window.matchMedia('(pointer: coarse)').matches;
+
 export class App implements EditorHost {
   project: Project = createProject();
   activeLayerId: string | null = null;
@@ -195,7 +208,15 @@ export class App implements EditorHost {
   selectionChanged(): void {
     this.refreshLayers();
     this.refreshProps();
+    // On a phone, a new name needs its text typed in the properties panel: open it.
+    const item = this.editor.selected;
+    const total = this.project.layers.reduce((n, l) => n + l.items.length, 0);
+    if (this.compact && item?.kind === 'label' && total > this.itemCount) this.openDrawer('right');
+    this.itemCount = total;
   }
+
+  private itemCount = 0;
+  private hintTimer = 0;
 
   toolChanged(): void {
     this.refreshToolbar();
@@ -220,6 +241,37 @@ export class App implements EditorHost {
 
   redrawOverlay(): void {
     this.activeView().requestRender();
+    this.refreshDrawActions();
+  }
+
+  /** Narrow screens (phones, tablets in portrait): side panels become drawers. */
+  private compactQuery = window.matchMedia('(max-width: 900px)');
+
+  get compact(): boolean {
+    return this.compactQuery.matches;
+  }
+
+  /** Opens one side panel as a drawer (compact layout), closing the other. */
+  openDrawer(side: 'left' | 'right' | null): void {
+    this.els.left.classList.toggle('open', side === 'left');
+    this.els.right.classList.toggle('open', side === 'right');
+    this.els.main.classList.toggle('drawer-open', side !== null);
+    if (side) this.drawerOpenedAt = performance.now();
+  }
+
+  /** When the last drawer opened: the click of the same tap must not close it on the backdrop. */
+  private drawerOpenedAt = 0;
+
+  /** Finish / undo point / cancel buttons while drawing: the touch version of Enter, Backspace, Esc. */
+  private refreshDrawActions(): void {
+    const bar = this.els.drawActions;
+    if (!bar) return;
+    const drawing = this.editor.drawingCount;
+    const measuring = this.editor.tool === 'measure' && this.editor.measure.length > 0;
+    bar.hidden = !drawing && !measuring;
+    const min = this.editor.tool === 'route' ? 2 : 3;
+    (this.els.drawFinish as HTMLButtonElement).hidden = !drawing;
+    (this.els.drawFinish as HTMLButtonElement).disabled = drawing < min;
   }
 
   // ---------------------------------------------------------------- state
@@ -683,7 +735,7 @@ export class App implements EditorHost {
     const topbar = h(
       'header',
       { class: 'topbar' },
-      h('div', { class: 'brand' }, icon('world', 20), 'Globe Map Editor'),
+      h('div', { class: 'brand' }, icon('world', 20), h('span', { class: 'brand-name' }, 'Globe Map Editor')),
       projectName,
       h(
         'div',
@@ -704,7 +756,7 @@ export class App implements EditorHost {
       h('div', { class: 'spacer' }),
       h(
         'div',
-        { class: 'group' },
+        { class: 'group actions' },
         h('button', { testid: 'export-map', title: t('Descargar el mapa plano con todas las capas visibles'), onclick: () => this.exportMapPng() }, ...withIcon('map-down', t('Mapa PNG'))),
         h('button', { testid: 'export-globe', title: t('Descargar la vista actual del globo'), onclick: () => this.exportGlobePng() }, ...withIcon('world-download', t('Globo PNG'))),
         h('button', { testid: 'new-project', title: t('Empezar un mapa nuevo'), onclick: () => this.newProject() }, ...withIcon('file-plus', t('Nuevo'))),
@@ -731,6 +783,13 @@ export class App implements EditorHost {
       h('div', { class: 'view-buttons' }, this.buildCentreControl(), h('button', { title: t('Encajar / restablecer vista'), testid: 'fit-view', onclick: () => this.fitView(), class: 'icon' }, icon('arrows-maximize'))),
       this.els.status,
       h('div', { class: 'drop-overlay' }, t('Suelta aquí la imagen del mapa o un proyecto .json')),
+      h(
+        'div',
+        { class: 'drawer-buttons' },
+        h('button', { class: 'icon', testid: 'open-layers', title: t('Capas'), 'aria-label': t('Capas'), onclick: () => this.openDrawer('left') }, icon('stack-2', 20)),
+        h('button', { class: 'icon', testid: 'open-props', title: t('Propiedades'), 'aria-label': t('Propiedades'), onclick: () => this.openDrawer('right') }, icon('adjustments-horizontal', 20)),
+      ),
+      this.buildDrawActions(),
     );
     this.els.viewport = viewport;
     viewport.addEventListener('dragover', (e) => {
@@ -774,7 +833,24 @@ export class App implements EditorHost {
       panel(t('Animación GIF'), false, this.els.gif),
     );
 
-    this.root.append(topbar, h('main', {}, left, viewport, right));
+    const closeDrawer = (side: string) =>
+      h('button', { class: 'icon drawer-close', testid: `close-${side}`, title: t('Cerrar'), 'aria-label': t('Cerrar'), onclick: () => this.openDrawer(null) }, icon('x', 18));
+    left.prepend(closeDrawer('left'));
+    right.prepend(closeDrawer('right'));
+    const backdrop = h('div', {
+      class: 'drawer-backdrop',
+      testid: 'drawer-backdrop',
+      onclick: () => {
+        if (performance.now() - this.drawerOpenedAt > 400) this.openDrawer(null);
+      },
+    });
+    const main = h('main', {}, left, viewport, right, backdrop);
+    this.els.left = left;
+    this.els.right = right;
+    this.els.main = main;
+    // Back to the wide layout: no drawers.
+    this.compactQuery.addEventListener('change', () => this.openDrawer(null));
+    this.root.append(topbar, main);
 
     this.flat = new FlatView(flatView, () => this.composite, () => this.project, (ctx, view) => this.editor.drawOverlay(ctx, view));
     this.flat.onShiftChange = () => {
@@ -794,6 +870,16 @@ export class App implements EditorHost {
     q('wand-tolerance')!.value = String(wo.tolerance);
     q('wand-detail')!.value = String(wo.detail);
     q('wand-holes')!.checked = wo.fillHoles;
+  }
+
+  private buildDrawActions(): HTMLElement {
+    const finish = h('button', { class: 'primary', testid: 'draw-finish', onclick: () => this.editor.finishDrawing() }, ...withIcon('check', t('Terminar')));
+    const undo = h('button', { testid: 'draw-undo', title: t('Quitar el último punto'), onclick: () => this.editor.undoPoint() }, ...withIcon('arrow-back-up', t('Último punto')));
+    const cancel = h('button', { testid: 'draw-cancel', onclick: () => this.editor.escape() }, ...withIcon('x', t('Cancelar')));
+    this.els.drawFinish = finish;
+    const bar = h('div', { class: 'draw-actions', testid: 'draw-actions', hidden: true }, finish, undo, cancel);
+    this.els.drawActions = bar;
+    return bar;
   }
 
   /** Interface language menu. Changing it keeps the work (autosave) and reloads the page. */
@@ -939,7 +1025,14 @@ export class App implements EditorHost {
     (this.els.redo as HTMLButtonElement).disabled = !this.history.canRedo;
     this.els.btnFlat.classList.toggle('active', this.view === 'flat');
     this.els.btnGlobe.classList.toggle('active', this.view === 'globe');
-    this.els.hint.textContent = HINTS[this.editor.tool];
+    const hint = (touchFirst() || this.editor.coarse ? TOUCH_HINTS : HINTS)[this.editor.tool];
+    if (this.els.hint.textContent !== hint) {
+      this.els.hint.textContent = hint;
+      // On small screens the hint covers the map: show it for a few seconds only.
+      this.els.hint.classList.remove('faded');
+      clearTimeout(this.hintTimer);
+      if (this.compact) this.hintTimer = window.setTimeout(() => this.els.hint.classList.add('faded'), 6000);
+    }
     this.els.viewport.dataset.tool = this.editor.tool;
   }
 
@@ -1002,7 +1095,7 @@ export class App implements EditorHost {
         { class: 'layer-opts' },
         opacity,
         opacityBox,
-        h('span', { class: 'muted small', text: '%' }),
+        h('span', { class: 'muted small pct', text: '%' }),
         h('button', {
           class: `icon reset${layer.opacity === 1 ? ' is-default' : ''}`,
           title: t('Restablecer opacidad (100 %)'),
@@ -1598,6 +1691,8 @@ function helpLines(): Node[] {
     [t('Alt+clic'), t('Borrar un punto')],
     ['Ctrl+Z / Ctrl+Y', t('Deshacer / rehacer')],
     [t('Rueda'), 'Zoom'],
+    [t('Pellizcar'), t('Zoom (pantalla táctil)')],
+    [t('Mantener pulsado un punto'), t('Borrarlo (pantalla táctil)')],
   ];
   return [
     h('p', { text: t('Sube un mapa en proyección equirectangular (proporción 2:1) para que envuelva el planeta sin deformarse.') }),
