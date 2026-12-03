@@ -19,7 +19,14 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = 
   return el;
 }
 
-export type FieldType = 'text' | 'textarea' | 'number' | 'color' | 'checkbox' | 'select' | 'range';
+export type FieldType = 'text' | 'textarea' | 'number' | 'color' | 'checkbox' | 'select' | 'range' | 'custom';
+
+/** A control built by the caller, for `type: 'custom'` fields. */
+export interface CustomControl {
+  element: HTMLElement;
+  /** Shows a new value (after a reset). */
+  update(value: unknown): void;
+}
 
 export interface FieldDef<T> {
   key: keyof T & string;
@@ -33,6 +40,8 @@ export interface FieldDef<T> {
   /** Unit shown after the numeric box of a range (e.g. "°", "px"). */
   unit?: string;
   title?: string;
+  /** Builds the control of a `custom` field; `set` stores a value (commit = finished edit). */
+  custom?: (value: unknown, set: (value: unknown, commit: boolean) => void) => CustomControl;
 }
 
 /**
@@ -53,6 +62,10 @@ export function buildForm<T extends object>(
   const syncs: Array<() => void> = [];
   for (const f of fields) {
     const id = `f-${f.testid ?? f.key}-${Math.random().toString(36).slice(2, 7)}`;
+    if (f.type === 'custom' && f.custom) {
+      form.append(customField(f, rec, defaults, onInput, onCommit));
+      continue;
+    }
     let input: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
     let readout: HTMLElement | null = null;
     let exact: HTMLInputElement | null = null;
@@ -157,6 +170,40 @@ export function buildForm<T extends object>(
     form.append(row);
   }
   return form;
+}
+
+function resetButton(title: string, testid: string, onclick: () => void): HTMLButtonElement {
+  return h('button', { class: 'icon reset', type: 'button', title, testid, onclick }, icon('restore', 14));
+}
+
+function customField<T>(
+  f: FieldDef<T>,
+  rec: Record<string, unknown>,
+  defaults: Record<string, unknown> | undefined,
+  onInput: (key: keyof T & string, value: unknown) => void,
+  onCommit: (key: keyof T & string) => void,
+): HTMLElement {
+  let reset: HTMLButtonElement | null = null;
+  const mark = () => reset?.classList.toggle('is-default', sameValue(rec[f.key], defaults![f.key]));
+  const control = f.custom!(rec[f.key], (value, commit) => {
+    rec[f.key] = value;
+    onInput(f.key, value);
+    if (commit) onCommit(f.key);
+    mark();
+  });
+  const row = h('div', { class: 'field field-custom' }, h('span', { class: 'field-label', text: f.label }), control.element);
+  if (defaults && f.key in defaults) {
+    reset = resetButton(`Restablecer valor predeterminado (${formatDefault(defaults[f.key], f)})`, `${f.testid ?? f.key}-reset`, () => {
+      rec[f.key] = defaults[f.key];
+      control.update(rec[f.key]);
+      onInput(f.key, rec[f.key]);
+      onCommit(f.key);
+      mark();
+    });
+    row.append(reset);
+    mark();
+  }
+  return row;
 }
 
 export interface FormOptions<T> {

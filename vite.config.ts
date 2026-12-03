@@ -34,8 +34,27 @@ self.addEventListener('activate', (e) => {
       .then(() => self.clients.claim()),
   );
 });
+// Google Fonts chosen for labels: kept in their own cache (it survives app updates) so the
+// fonts also work offline after their first use.
+const FONT_CACHE = 'gme-google-fonts';
+const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 self.addEventListener('fetch', (e) => {
   const req = e.request;
+  if (req.method === 'GET' && FONT_HOSTS.includes(new URL(req.url).hostname)) {
+    e.respondWith(
+      caches.open(FONT_CACHE).then((c) =>
+        c.match(req, { ignoreVary: true }).then(
+          (hit) =>
+            hit ||
+            fetch(req).then((res) => {
+              if (res.ok || res.type === 'opaque') c.put(req, res.clone());
+              return res;
+            }),
+        ),
+      ),
+    );
+    return;
+  }
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
   e.respondWith(
     caches.match(req, { ignoreSearch: true, ignoreVary: true }).then((hit) => {
@@ -74,7 +93,8 @@ function standaloneHtml(): Plugin {
 
 /**
  * Content-Security-Policy for the built page: everything comes from the app itself, the map
- * images are data:/blob: URLs and nothing is sent anywhere. Not applied to the dev server
+ * images are data:/blob: URLs and nothing is sent anywhere. The only exception is Google
+ * Fonts, contacted only when a label uses one of its fonts. Not applied to the dev server
  * (Vite's hot reload needs websockets and inline scripts).
  */
 function contentSecurityPolicy(standalone: boolean): Plugin {
@@ -82,7 +102,9 @@ function contentSecurityPolicy(standalone: boolean): Plugin {
     "default-src 'self'",
     // The single-file build has its script inline.
     standalone ? "script-src 'self' 'unsafe-inline'" : "script-src 'self'",
-    "style-src 'self' 'unsafe-inline'",
+    // Google Fonts, only when the user picks one of its fonts for a label.
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' https://fonts.gstatic.com",
     "img-src 'self' data: blob:",
     "connect-src 'self' data: blob:",
     "worker-src 'self'",

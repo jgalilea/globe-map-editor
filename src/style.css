@@ -672,3 +672,65 @@ button.danger svg.ti,
 .layer-opts button[data-testid='layer-delete'] {
   color: var(--danger);
 }
+
+/* ---------- Label font and symbol pickers ---------- */
+
+.field-custom {
+  grid-template-columns: 105px 1fr auto;
+  align-items: start;
+}
+
+.field-custom .field-label {
+  color: var(--muted);
+  padding-top: 5px;
+}
+
+.font-control {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.font-control select {
+  width: 100%;
+}
+
+.font-other {
+  display: flex;
+  gap: 4px;
+}
+
+.font-other[hidden] {
+  display: none;
+}
+
+.font-other input {
+  flex: 1;
+  min-width: 0;
+}
+
+.font-status:empty {
+  display: none;
+}
+
+.marker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(30px, 1fr));
+  gap: 3px;
+}
+
+.marker-btn {
+  padding: 3px;
+  aspect-ratio: 1;
+}
+
+.marker-btn canvas {
+  width: 22px;
+  height: 22px;
+}
+
+.marker-btn.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}

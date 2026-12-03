@@ -4,7 +4,9 @@ import { TRAVEL_MODES } from './units';
 
 export type LayerType = 'labels' | 'routes' | 'regions';
 export type Dash = 'solid' | 'dashed' | 'dotted';
-export type Marker = 'none' | 'dot' | 'star' | 'square' | 'castle';
+/** Symbol next to a label: simple shapes, then map icons (see map-icons.ts). */
+export const MARKERS = ['none', 'dot', 'star', 'square', 'city', 'village', 'house', 'castle', 'tower', 'temple', 'port', 'lighthouse', 'ship', 'bridge', 'ruins', 'pyramid', 'farm', 'mine', 'camp', 'forest', 'mountain', 'battle', 'danger', 'flag', 'crown'] as const;
+export type Marker = (typeof MARKERS)[number];
 
 export interface LabelItem {
   id: string;
@@ -360,7 +362,6 @@ function parsePoints(x: unknown): UV[] {
 
 const DASHES = ['solid', 'dashed', 'dotted'] as const;
 const PRESETS = ['continent', 'region', 'city', 'capital', 'sea'] as const;
-const MARKERS = ['none', 'dot', 'star', 'square', 'castle'] as const;
 
 function parseItem(raw: unknown): Item | null {
   if (!isObj(raw)) return null;

@@ -2,7 +2,7 @@ import { Editor, type EditorHost, type Tool } from './editor';
 import type { UV } from './geo';
 import { pathLength, polygonArea, uvToLatLon } from './geo';
 import { History } from './history';
-import type { Item, LabelItem, Layer, LayerType, Project, RegionItem, RouteItem } from './model';
+import type { Item, LabelItem, Layer, Marker, LayerType, Project, RegionItem, RouteItem } from './model';
 import {
   KIND_FOR_LAYER,
   addItem,
@@ -27,8 +27,8 @@ import {
   type LabelPreset,
 } from './model';
 import { generatePlanetCanvas } from './procedural';
-import { renderComposite } from './render';
-import { buildForm, download, h, slugify, type FieldDef } from './dom';
+import { drawMarker, renderComposite } from './render';
+import { buildForm, download, h, slugify, type CustomControl, type FieldDef } from './dom';
 import { TRAVEL_MODES, formatArea, formatDistance, formatDuration, formatNumber, resolveUnit, travelDays } from './units';
 import { FlatView } from './views/flat';
 import { GlobeView, defaultGlobeSettings as defaultGlobe, type GlobeSettings } from './views/globe';
@@ -37,6 +37,8 @@ import { createGlobeGif, renderGlobePng, type GifOptions } from './gif';
 import { gifPlan } from './gif-plan';
 import type { Pixels, WandOptions } from './wand';
 import { icon, withIcon, type IconName } from './icons';
+import { BASIC_FONTS, GOOGLE_FONT_GROUPS, cleanFamily, googleFamily, googleFontValue, loadGoogleFont } from './fonts';
+import { ALL_MARKERS } from './map-icons';
 import { loadState, saveState } from './storage';
 
 const MAX_WORKING_WIDTH = 4096;
@@ -282,6 +284,29 @@ export class App implements EditorHost {
     });
     this.flat?.textureChanged();
     this.globe?.textureChanged();
+    this.loadLabelFonts();
+  }
+
+  /** Google fonts already asked for (so each one is requested and reported once). */
+  private requestedFonts = new Set<string>();
+
+  /** Downloads the Google fonts used by labels and redraws the map when each one arrives. */
+  private loadLabelFonts(): void {
+    for (const layer of this.project.layers) {
+      for (const item of layer.items) {
+        if (item.kind !== 'label') continue;
+        const fam = googleFamily(item.font);
+        if (!fam || this.requestedFonts.has(fam)) continue;
+        this.requestedFonts.add(fam);
+        void loadGoogleFont(fam).then((ok) => {
+          if (ok) this.renderCompositeNow();
+          else {
+            // Reported once per session; the fallback font is used meanwhile.
+            this.toast(`No se pudo descargar la fuente «${fam}» de Google Fonts; se usa una parecida.`, true);
+          }
+        });
+      }
+    }
   }
 
   /** Full-resolution map with every visible layer (and the scale bar), as PNG. */
@@ -1040,40 +1065,133 @@ export class App implements EditorHost {
     );
   }
 
+  /**
+   * Font menu: basic fonts, a selection of Google Fonts and "another Google font…" where any
+   * family name can be typed. Google fonts are downloaded before they are applied.
+   */
+  private fontControl(value: string, set: (value: unknown, commit: boolean) => void): CustomControl {
+    const OTHER = '__other__';
+    const select = h('select', { testid: 'label-font' });
+    const basic = h('optgroup', { label: 'Básicas (sin descarga)' });
+    for (const f of BASIC_FONTS) basic.append(h('option', { value: f.value, text: f.name }));
+    select.append(basic);
+    for (const g of GOOGLE_FONT_GROUPS) {
+      const group = h('optgroup', { label: `Google Fonts · ${g.name}` });
+      for (const fam of g.families) group.append(h('option', { value: googleFontValue(fam), text: fam }));
+      select.append(group);
+    }
+    const custom = h('optgroup', { label: 'Google Fonts · Otras' });
+    custom.append(h('option', { value: OTHER, text: 'Otra fuente de Google Fonts…' }));
+    select.append(custom);
+    const status = h('div', { class: 'muted small font-status', testid: 'font-status' });
+    const nameInput = h('input', { type: 'text', placeholder: 'Nombre exacto, p. ej. Lobster', testid: 'font-other-name', spellcheck: false, maxLength: 60 });
+    const useBtn = h('button', { type: 'button', testid: 'font-other-use' }, 'Usar');
+    const other = h('div', { class: 'row font-other', hidden: true }, nameInput, useBtn);
+    let current = value;
+    /** Makes sure the menu has an entry for the current value (e.g. a typed Google font). */
+    const show = (v: string) => {
+      current = v;
+      if (![...select.options].some((o) => o.value === v)) {
+        const fam = googleFamily(v);
+        custom.insertBefore(h('option', { value: v, text: fam ?? v }), custom.lastElementChild);
+      }
+      select.value = v;
+      other.hidden = true;
+    };
+    const choose = async (v: string) => {
+      const fam = googleFamily(v);
+      if (!fam) {
+        show(v);
+        status.textContent = '';
+        set(v, true);
+        return;
+      }
+      status.textContent = `Descargando «${fam}» de Google Fonts…`;
+      const ok = await loadGoogleFont(fam);
+      if (!ok) {
+        status.textContent = `No se pudo cargar «${fam}». Revisa el nombre (como aparece en fonts.google.com) o la conexión.`;
+        select.value = current;
+        return;
+      }
+      status.textContent = `«${fam}» viene de Google Fonts; se guarda para usarla sin conexión.`;
+      show(v);
+      set(v, true);
+      this.renderCompositeNow();
+    };
+    select.addEventListener('change', () => {
+      if (select.value === OTHER) {
+        other.hidden = false;
+        select.value = current;
+        nameInput.focus();
+        return;
+      }
+      void choose(select.value);
+    });
+    const useTyped = () => {
+      const fam = cleanFamily(nameInput.value);
+      if (!fam) {
+        status.textContent = 'Escribe solo letras, números y espacios, como en fonts.google.com.';
+        return;
+      }
+      void choose(googleFontValue(fam));
+    };
+    useBtn.addEventListener('click', useTyped);
+    nameInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') useTyped();
+      if (e.key === 'Escape') other.hidden = true;
+    });
+    show(value);
+    const fam = googleFamily(value);
+    if (fam) status.textContent = `«${fam}» viene de Google Fonts.`;
+    return { element: h('div', { class: 'font-control' }, select, other, status), update: (v) => {
+      show(String(v));
+      status.textContent = '';
+    } };
+  }
+
+  /** Grid of map symbols (shapes and icons) drawn exactly as they appear on the map. */
+  private markerControl(value: Marker, set: (value: unknown, commit: boolean) => void): CustomControl {
+    const grid = h('div', { class: 'marker-grid', role: 'radiogroup', 'aria-label': 'Símbolo' });
+    const buttons = new Map<Marker, HTMLButtonElement>();
+    const mark = (v: Marker) => {
+      for (const [id, b] of buttons) {
+        b.classList.toggle('active', id === v);
+        b.setAttribute('aria-checked', String(id === v));
+      }
+    };
+    for (const m of ALL_MARKERS) {
+      const c = h('canvas', { width: 44, height: 44 });
+      const ctx = c.getContext('2d')!;
+      ctx.translate(22, 22);
+      if (m.id === 'none') {
+        ctx.strokeStyle = '#8b97a8';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(-9, 9);
+        ctx.lineTo(9, -9);
+        ctx.stroke();
+      } else drawMarker(ctx, m.id, 30, '#e6edf3', 'transparent');
+      const b = h('button', { type: 'button', class: 'marker-btn', title: m.name, role: 'radio', 'aria-label': m.name, testid: `marker-${m.id}`, onclick: () => {
+        mark(m.id);
+        set(m.id, true);
+      } }, c);
+      buttons.set(m.id, b);
+      grid.append(b);
+    }
+    mark(value);
+    return { element: grid, update: (v) => mark(v as Marker) };
+  }
+
   private labelForm(item: LabelItem, live: () => void): HTMLElement {
     const fields: FieldDef<LabelItem>[] = [
       { key: 'text', label: 'Texto', type: 'text', testid: 'label-text' },
-      {
-        key: 'font',
-        label: 'Fuente',
-        type: 'select',
-        options: [
-          ['Georgia, serif', 'Georgia (serif)'],
-          ["'Palatino Linotype', 'Book Antiqua', Palatino, serif", 'Palatino'],
-          ["'Times New Roman', serif", 'Times'],
-          ["'Trebuchet MS', system-ui, sans-serif", 'Sans'],
-          ["'Courier New', monospace", 'Monoespaciada'],
-          ["Papyrus, fantasy, 'Segoe Script', cursive", 'Fantasía'],
-          ["'Orbitron', 'Eurostile', 'Bank Gothic', 'Arial Black', sans-serif", 'Sci-fi'],
-        ],
-      },
+      { key: 'font', label: 'Fuente', type: 'custom', custom: (value, set) => this.fontControl(String(value), set) },
       { key: 'size', label: 'Tamaño', type: 'range', min: 6, max: 140, step: 1, testid: 'label-size' },
       { key: 'color', label: 'Color', type: 'color', testid: 'label-color' },
       { key: 'halo', label: 'Contorno', type: 'color' },
       { key: 'spacing', label: 'Espaciado', type: 'range', min: 0, max: 40, step: 1 },
       { key: 'rotation', label: 'Rotación', type: 'range', min: -90, max: 90, step: 1, unit: '°' },
-      {
-        key: 'marker',
-        label: 'Símbolo',
-        type: 'select',
-        options: [
-          ['none', 'Ninguno'],
-          ['dot', '● Punto (ciudad)'],
-          ['star', '★ Estrella (capital)'],
-          ['square', '■ Cuadrado'],
-          ['castle', '♜ Fortaleza'],
-        ],
-      },
+      { key: 'marker', label: 'Símbolo', type: 'custom', custom: (value, set) => this.markerControl(value as Marker, set) },
       { key: 'bold', label: 'Negrita', type: 'checkbox' },
       { key: 'italic', label: 'Cursiva', type: 'checkbox' },
       { key: 'uppercase', label: 'Mayúsculas', type: 'checkbox' },

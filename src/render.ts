@@ -2,6 +2,7 @@
  * Draws the map plus every visible layer into an equirectangular canvas. The same picture is
  * shown on the flat view, used as the globe texture and downloaded as PNG.
  */
+import { iconPaths } from './map-icons';
 import type { UV } from './geo';
 import { pathLength, pointAlong, polygonArea, polygonCentroid, samplePath } from './geo';
 import type { Dash, Item, LabelItem, Marker, Project, RegionItem, RouteItem } from './model';
@@ -117,13 +118,34 @@ function haloText(ctx: Ctx, text: string, size: number, spacing: number, color: 
   return total;
 }
 
-function drawMarker(ctx: Ctx, marker: Marker, r: number, color: string, halo: string): void {
+/** Draws a label symbol centred on (0,0); `size` is the label's font size in pixels. */
+export function drawMarker(ctx: Ctx, marker: Marker, size: number, color: string, halo: string): void {
   if (marker === 'none') return;
   ctx.save();
+  ctx.setLineDash([]);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  const icon = iconPaths(marker);
+  if (icon) {
+    // Tabler icons: 24×24 strokes, drawn about as tall as the text.
+    const k = Math.max(4, size) / 24;
+    ctx.scale(k, k);
+    ctx.translate(-12, -12);
+    if (halo && halo !== 'transparent') {
+      ctx.strokeStyle = halo;
+      ctx.lineWidth = 2 + Math.max(2.5, 4 / k);
+      for (const p of icon) ctx.stroke(p);
+    }
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(2, 1.6 / k);
+    for (const p of icon) ctx.stroke(p);
+    ctx.restore();
+    return;
+  }
+  const r = Math.max(2, size * 0.28);
   ctx.fillStyle = color;
   ctx.strokeStyle = halo;
   ctx.lineWidth = Math.max(1, r * 0.45);
-  ctx.setLineDash([]);
   ctx.beginPath();
   if (marker === 'dot') ctx.arc(0, 0, r, 0, Math.PI * 2);
   else if (marker === 'square') ctx.rect(-r, -r, 2 * r, 2 * r);
@@ -133,17 +155,6 @@ function drawMarker(ctx: Ctx, marker: Marker, r: number, color: string, halo: st
       const rr = i % 2 === 0 ? r * 1.6 : r * 0.7;
       ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
     }
-    ctx.closePath();
-  } else if (marker === 'castle') {
-    const w = r * 1.4;
-    ctx.moveTo(-w, r);
-    ctx.lineTo(-w, -r);
-    ctx.lineTo(-w / 2, -r);
-    ctx.lineTo(-w / 2, -r / 3);
-    ctx.lineTo(w / 2, -r / 3);
-    ctx.lineTo(w / 2, -r);
-    ctx.lineTo(w, -r);
-    ctx.lineTo(w, r);
     ctx.closePath();
   }
   ctx.stroke();
@@ -177,7 +188,7 @@ function drawLabel(ctx: Ctx, l: LabelItem, W: number, H: number, s: number): voi
   ctx.font = labelFont(l, s);
   const text = labelDisplayText(l);
   if (l.marker !== 'none') {
-    drawMarker(ctx, l.marker, Math.max(2, size * 0.28), l.color, l.halo);
+    drawMarker(ctx, l.marker, size, l.color, l.halo);
     const { textOffsetX } = measureLabel(ctx, l, s);
     ctx.translate(textOffsetX, 0);
   }
