@@ -81,9 +81,9 @@ test.describe('móvil', () => {
 
   test('la ayuda explica los gestos táctiles en vez de los atajos de teclado', async ({ page }) => {
     await openOn(page);
-    await page.getByTestId('open-layers').tap();
-    await page.locator('aside.left summary', { hasText: 'Ayuda' }).tap();
-    const help = page.locator('aside.left .panel', { hasText: 'Ayuda' });
+    await page.getByTestId('help').tap();
+    const help = page.getByTestId('help-dialog');
+    await expect(help).toBeInViewport();
     await expect(help).toContainText('Pellizcar');
     await expect(help).not.toContainText('Ctrl+Z');
   });
@@ -140,6 +140,14 @@ test.describe('tablet', () => {
       }),
     );
     expect(fits).toBe(true);
+    // Without a mouse, only the active layer shows its buttons, and no layer name is cut.
+    await expect(page.locator('[data-testid=layer].active [data-testid=layer-delete]')).toBeVisible();
+    await expect(page.locator('[data-testid=layer]:not(.active) [data-testid=layer-delete]')).toHaveCount(3);
+    await expect(page.locator('[data-testid=layer]:not(.active) [data-testid=layer-delete]').first()).toBeHidden();
+    const cut = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLInputElement>('[data-testid=layer-name]')].filter((n) => n.scrollWidth > n.clientWidth).map((n) => n.value),
+    );
+    expect(cut).toEqual([]);
     // The hint does not cover the view buttons.
     const hint = (await page.getByTestId('hint').boundingBox())!;
     const buttons = (await page.getByTestId('fit-view').boundingBox())!;
@@ -156,11 +164,15 @@ test('en escritorio no hay cajones ni botones táctiles', async ({ page }) => {
 
 test('la ayuda muestra los atajos y las licencias de terceros', async ({ page }) => {
   await openOn(page);
-  await page.locator('aside.left summary', { hasText: 'Ayuda' }).click();
-  const help = page.locator('aside.left .panel', { hasText: 'Ayuda' });
+  await page.getByTestId('help').click();
+  const help = page.getByTestId('help-dialog');
+  await expect(help).toBeVisible();
   await expect(help).toContainText('Ctrl+Z');
   await expect(help).not.toContainText('Pellizcar');
   await page.getByTestId('third-party-licenses').locator('summary').click();
   const text = await page.getByTestId('third-party-licenses').locator('pre').textContent();
   for (const notice of ['three.js authors', 'Matt DesLauriers', 'Paweł Kuna', 'Permission is hereby granted']) expect(text).toContain(notice);
+  // Esc closes it.
+  await page.keyboard.press('Escape');
+  await expect(help).toBeHidden();
 });

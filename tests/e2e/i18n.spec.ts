@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { appState, clickMap, drawPath, openApp } from './helpers';
+import { appState, chooseLanguage, clickMap, drawPath, openApp } from './helpers';
 
 /** Every text a user can read: page text, tooltips, placeholders and menu options. */
 function visibleTexts(page: Page): Promise<string[]> {
@@ -25,11 +25,7 @@ test('la interfaz entera en inglés', async ({ browser }) => {
   await openApp(page);
   expect(await page.evaluate(() => document.documentElement.lang)).toBe('en');
   await expect(page.getByTestId('upload')).toHaveText('Upload map');
-  await expect(page.getByTestId('language')).toHaveValue('en');
-  // Open every panel and create one item of each kind so their forms are on screen.
-  for (const s of await page.locator('summary').all()) {
-    if (!(await s.evaluate((el) => (el.parentElement as HTMLDetailsElement).open))) await s.click();
-  }
+  await expect(page.getByTestId('language')).toContainText('EN');
   const leftovers: string[] = [];
   const check = async (where: string) => {
     for (const text of await visibleTexts(page)) {
@@ -40,6 +36,22 @@ test('la interfaz entera en inglés', async ({ browser }) => {
     }
   };
   await check('start');
+  // Every menu, the Planet tab with all its sections open, and the help.
+  for (const menu of ['file-menu', 'export-menu', 'add-layer', 'language']) {
+    await page.getByTestId(menu).click();
+    await check(menu);
+    await page.keyboard.press('Escape');
+  }
+  await page.getByTestId('tab-planet').click();
+  for (const s of await page.locator('[data-pane="planet"] summary').all()) {
+    if (!(await s.evaluate((el) => (el.parentElement as HTMLDetailsElement).open))) await s.click();
+  }
+  await check('planet');
+  await page.getByTestId('help').click();
+  await page.getByTestId('third-party-licenses').locator('summary').click();
+  await check('help');
+  await page.getByTestId('help-close').click();
+  // Then create one item of each kind so their forms are on screen.
   await page.getByTestId('tool-label').click();
   await clickMap(page, 0.3, 0.4);
   await check('label');
@@ -67,7 +79,7 @@ test('cambia de idioma sin perder el trabajo', async ({ page }) => {
   await drawPath(page, 'route', [[0.4, 0.5], [0.5, 0.45]]);
   await page.getByTestId('route-name').fill('Camino Real');
   await page.getByTestId('route-name').press('Enter');
-  await page.getByTestId('language').selectOption('en');
+  await chooseLanguage(page, 'en');
   await page.waitForFunction(() => (window as any).__app?.isReady && document.documentElement.lang === 'en');
   await expect(page.getByTestId('upload')).toHaveText('Upload map');
   const p = await appState<any>(page, 'app.project');
@@ -79,7 +91,7 @@ test('cambia de idioma sin perder el trabajo', async ({ page }) => {
   await page.reload();
   await page.waitForFunction(() => (window as any).__app?.isReady);
   await expect(page.getByTestId('view-globe')).toHaveText('Globe');
-  await page.getByTestId('language').selectOption('es');
+  await chooseLanguage(page, 'es');
   await page.waitForFunction(() => (window as any).__app?.isReady && document.documentElement.lang === 'es');
   await expect(page.getByTestId('upload')).toHaveText('Subir mapa');
   expect(await appState<string>(page, 'app.project.name')).toBe('Mi mundo');

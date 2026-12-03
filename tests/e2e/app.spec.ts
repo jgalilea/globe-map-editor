@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { appState, clickMap, compositePixel, drawPath, flatPoint, makePng, openApp, pngSize } from './helpers';
+import { appState, clickMap, compositePixel, drawPath, flatPoint, makePng, menuAction, openApp, planetPanel, pngSize } from './helpers';
 
 test.describe('carga y capas', () => {
   test('arranca con un planeta generado, capas por defecto y sin errores', async ({ page }) => {
@@ -36,8 +36,8 @@ test.describe('carga y capas', () => {
 
   test('añade, oculta, reordena y elimina capas', async ({ page }) => {
     await openApp(page);
-    await page.getByTestId('new-layer-type').selectOption('routes');
     await page.getByTestId('add-layer').click();
+    await page.getByTestId('add-layer-routes').click();
     await expect(page.getByTestId('layer')).toHaveCount(5);
     await expect(page.getByTestId('layer').first()).toHaveAttribute('data-layer-type', 'routes');
     await expect(page.getByTestId('layer').first()).toHaveClass(/active/);
@@ -190,7 +190,7 @@ test.describe('regiones', () => {
   test('crea una región con superficie, transparente y con nombre', async ({ page }) => {
     await openApp(page);
     // Make "Continentes" active: new regions get the continent style.
-    await page.getByTestId('layer').nth(3).locator('.layer-type').click();
+    await page.getByTestId('layer').nth(3).locator('.layer-head > svg.ti').click();
     await drawPath(page, 'region', [[0.5, 0.5], [0.5 + 10 / 360, 0.5], [0.5 + 10 / 360, 0.5 - 10 / 180], [0.5, 0.5 - 10 / 180]]);
     const region = await appState<any>(page, 'app.project.layers[0].items[0]');
     expect(region.kind).toBe('region');
@@ -237,6 +237,7 @@ test.describe('escala y medición', () => {
     expect(radius).toBeCloseTo((5000 * 2) / Math.PI, 0);
     await expect(page.getByTestId('measure-result')).toContainText('5.000 km');
 
+    await planetPanel(page);
     await page.getByTestId('unit').selectOption('mi');
     await expect(page.getByTestId('measure-result')).toContainText('mi');
     await expect(page.getByTestId('scale-info')).toContainText('mi');
@@ -248,6 +249,7 @@ test.describe('escala y medición', () => {
     await page.getByTestId('custom-unit-km').press('Enter');
     await expect(page.getByTestId('measure-result')).toContainText('500 leguas élficas');
 
+    await page.getByTestId('tab-props').click();
     await page.getByTestId('measure-to-route').click();
     expect(await appState<number>(page, 'app.project.layers[2].items.length')).toBe(1);
   });
@@ -255,6 +257,7 @@ test.describe('escala y medición', () => {
   test('el radio cambia las distancias de las rutas', async ({ page }) => {
     await openApp(page);
     await drawPath(page, 'route', [[0.5, 0.5], [0.75, 0.5]]);
+    await planetPanel(page);
     await page.getByTestId('radius').fill('3185.5');
     await page.getByTestId('radius').press('Enter');
     await expect(page.getByTestId('item-info')).toContainText(/Distancia: 5\.00\d km/);
@@ -315,7 +318,7 @@ test.describe('exportación', () => {
   test('descarga el mapa con las ediciones en PNG', async ({ page }) => {
     await openApp(page);
     await drawPath(page, 'route', [[0.2, 0.5], [0.4, 0.5]]);
-    const [dl] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-map').click()]);
+    const [dl] = await Promise.all([page.waitForEvent('download'), menuAction(page, 'export-map')]);
     expect(dl.suggestedFilename()).toBe('mi-mundo-mapa.png');
     const buf = await readFile((await dl.path())!);
     const { w, h } = pngSize(buf);
@@ -325,14 +328,14 @@ test.describe('exportación', () => {
 
   test('descarga una imagen del globo', async ({ page }) => {
     await openApp(page);
-    const [dl] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-globe').click()]);
+    const [dl] = await Promise.all([page.waitForEvent('download'), menuAction(page, 'export-globe')]);
     expect(dl.suggestedFilename()).toBe('mi-mundo-globo.png');
     pngSize(await readFile((await dl.path())!));
   });
 
   test('crea un GIF animado con velocidad e inclinación', async ({ page }) => {
     await openApp(page);
-    await page.locator('summary', { hasText: 'Animación GIF' }).click();
+    await planetPanel(page, 'Animación GIF');
     await page.getByTestId('gif-size').selectOption('256');
     await page.getByTestId('gif-speed').fill('180');
     await page.getByTestId('gif-speed').dispatchEvent('change');
@@ -367,13 +370,13 @@ test.describe('exportación', () => {
     await drawPath(page, 'region', [[0.1, 0.1], [0.2, 0.1], [0.2, 0.2]]);
     await page.getByTestId('project-name').fill('Aetheria');
     await page.getByTestId('project-name').press('Enter');
-    const [dl] = await Promise.all([page.waitForEvent('download'), page.getByTestId('save-project').click()]);
+    const [dl] = await Promise.all([page.waitForEvent('download'), menuAction(page, 'save-project')]);
     expect(dl.suggestedFilename()).toBe('aetheria.globe.json');
     const json = await readFile((await dl.path())!, 'utf8');
 
     // Start a new map (the current one is autosaved, so reloading would bring it back).
     page.once('dialog', (d) => d.accept());
-    await page.getByTestId('new-project').click();
+    await menuAction(page, 'new-project');
     await expect(page.getByTestId('project-name')).toHaveValue('Mi mundo');
     expect(await appState<number>(page, 'app.project.layers[3].items.length')).toBe(0);
     await page.getByTestId('project-input').setInputFiles({ name: 'aetheria.globe.json', mimeType: 'application/json', buffer: Buffer.from(json) });

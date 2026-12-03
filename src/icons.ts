@@ -30,6 +30,18 @@ import wand from '@tabler/icons/outline/wand.svg?raw';
 import world from '@tabler/icons/outline/world.svg?raw';
 import worldDownload from '@tabler/icons/outline/world-download.svg?raw';
 import x from '@tabler/icons/outline/x.svg?raw';
+import file from '@tabler/icons/outline/file.svg?raw';
+import chevronDown from '@tabler/icons/outline/chevron-down.svg?raw';
+import help from '@tabler/icons/outline/help.svg?raw';
+import language from '@tabler/icons/outline/language.svg?raw';
+import plus from '@tabler/icons/outline/plus.svg?raw';
+import eye from '@tabler/icons/outline/eye.svg?raw';
+import eyeOff from '@tabler/icons/outline/eye-off.svg?raw';
+import infoCircle from '@tabler/icons/outline/info-circle.svg?raw';
+import click from '@tabler/icons/outline/click.svg?raw';
+import planet from '@tabler/icons/outline/planet.svg?raw';
+import keyboard from '@tabler/icons/outline/keyboard.svg?raw';
+import handFinger from '@tabler/icons/outline/hand-finger.svg?raw';
 
 const ICONS = {
   'adjustments-horizontal': adjustmentsHorizontal,
@@ -61,6 +73,18 @@ const ICONS = {
   world,
   'world-download': worldDownload,
   x,
+  file,
+  'chevron-down': chevronDown,
+  help,
+  language,
+  plus,
+  eye,
+  'eye-off': eyeOff,
+  'info-circle': infoCircle,
+  click,
+  planet,
+  keyboard,
+  'hand-finger': handFinger,
 } as const;
 
 export type IconName = keyof typeof ICONS;

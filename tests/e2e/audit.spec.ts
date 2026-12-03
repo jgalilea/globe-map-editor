@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test';
-import { appState, clickMap, drawPath, makePng, openApp } from './helpers';
+import { appState, clickMap, drawPath, makePng, menuAction, openApp, planetPanel } from './helpers';
 
 test('los ajustes del globo hechos antes de abrirlo se respetan', async ({ page }) => {
   await openApp(page);
-  await page.locator('summary', { hasText: 'Globo' }).click();
+  await planetPanel(page, 'Globo');
   await page.getByTestId('globe-axis').check();
   await page.getByTestId('globe-tilt-value').fill('40');
   await page.getByTestId('globe-tilt-value').press('Enter');
@@ -17,7 +17,7 @@ test('los ajustes del globo hechos antes de abrirlo se respetan', async ({ page 
 test('los ajustes del globo sobreviven a una recarga en vista globo', async ({ page }) => {
   await openApp(page);
   await page.getByTestId('view-globe').click();
-  await page.locator('summary', { hasText: 'Globo' }).click();
+  await planetPanel(page, 'Globo');
   await page.getByTestId('globe-axis').check();
   await page.waitForTimeout(800);
   await page.evaluate(() => (window as any).__app.saved);
@@ -104,7 +104,7 @@ test('regenerar el GIF libera el anterior', async ({ page }) => {
       orig(u);
     };
   });
-  await page.locator('summary', { hasText: 'Animación GIF' }).click();
+  await planetPanel(page, 'Animación GIF');
   await page.getByTestId('gif-size').selectOption('256');
   await page.getByTestId('gif-speed-value').fill('180');
   await page.getByTestId('gif-speed-value').press('Enter');
@@ -127,7 +127,7 @@ test('sin errores de la política de seguridad (CSP) al usar la app', async ({ p
   await drawPath(page, 'route', [[0.2, 0.5], [0.3, 0.45]]);
   await page.getByTestId('view-globe').click();
   await page.waitForTimeout(300);
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-map').click()]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), menuAction(page, 'export-map')]);
   expect(dl.suggestedFilename()).toMatch(/\.png$/);
   expect(errors.filter((e) => /Content Security Policy|CSP/i.test(e))).toEqual([]);
 });

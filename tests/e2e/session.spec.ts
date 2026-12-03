@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { appState, clickMap, compositePixel, drawPath, flatPoint, makePng, openApp } from './helpers';
+import { appState, clickMap, compositePixel, drawPath, flatPoint, makePng, menuAction, openApp, planetPanel } from './helpers';
 
 test('al recargar se recupera el mapa subido y todas las ediciones', async ({ page }) => {
   await openApp(page);
@@ -11,6 +11,7 @@ test('al recargar se recupera el mapa subido y todas las ediciones', async ({ pa
   await page.getByTestId('label-text').fill('Puerto Niebla');
   await page.getByTestId('label-text').press('Enter');
   await drawPath(page, 'route', [[0.2, 0.5], [0.3, 0.45]]);
+  await planetPanel(page);
   await page.getByTestId('radius').fill('3000');
   await page.getByTestId('radius').press('Enter');
   await page.getByTestId('centre-lon').fill('90');
@@ -38,7 +39,7 @@ test('«Nuevo» empieza de cero y ya no se recupera lo anterior', async ({ page 
   await openApp(page);
   await drawPath(page, 'route', [[0.2, 0.5], [0.3, 0.45]]);
   page.once('dialog', (d) => d.accept());
-  await page.getByTestId('new-project').click();
+  await menuAction(page, 'new-project');
   expect(await appState<number>(page, 'app.project.layers[2].items.length')).toBe(0);
   await page.waitForTimeout(800);
   await page.evaluate(() => (window as any).__app.saved);
@@ -51,7 +52,7 @@ test('«Nuevo» se puede cancelar', async ({ page }) => {
   await openApp(page);
   await drawPath(page, 'route', [[0.2, 0.5], [0.3, 0.45]]);
   page.once('dialog', (d) => d.dismiss());
-  await page.getByTestId('new-project').click();
+  await menuAction(page, 'new-project');
   expect(await appState<number>(page, 'app.project.layers[2].items.length')).toBe(1);
 });
 
@@ -103,13 +104,14 @@ test('los valores se pueden restablecer a los predeterminados', async ({ page })
 
   // No general "reset all" buttons, only per-value ones.
   await expect(page.locator('text=Restablecer valores predeterminados')).toHaveCount(0);
+  await planetPanel(page);
   await page.getByTestId('scale-size-value').fill('3');
   await page.getByTestId('scale-size-value').press('Enter');
   await page.getByTestId('scale-size-reset').click();
   expect(await appState<number>(page, 'app.project.settings.scaleSize')).toBe(1);
 
   // Globe settings.
-  await page.locator('summary', { hasText: 'Globo' }).click();
+  await planetPanel(page, 'Globo');
   await page.getByTestId('globe-tilt-value').fill('60');
   await page.getByTestId('globe-tilt-value').press('Enter');
   await page.getByTestId('globe-tilt-reset').click();
@@ -147,7 +149,7 @@ test('pide confirmación antes de sustituir el mapa subido', async ({ page }) =>
     message = d.message();
     void d.dismiss();
   });
-  await page.getByTestId('random-planet').click();
+  await menuAction(page, 'random-planet');
   expect(message).toContain('no se puede deshacer');
   expect(await image()).not.toBeNull();
 
@@ -158,7 +160,7 @@ test('pide confirmación antes de sustituir el mapa subido', async ({ page }) =>
 
   // Accept: replaced by a generated planet.
   page.once('dialog', (d) => void d.accept());
-  await page.getByTestId('random-planet').click();
+  await menuAction(page, 'random-planet');
   expect(await image()).toBeNull();
   expect(await appState<number | null>(page, 'app.seed')).not.toBeNull();
 });
@@ -171,7 +173,7 @@ test('sin mapa propio, «Aleatorio» no pregunta', async ({ page }) => {
     void d.dismiss();
   });
   const before = await appState<number>(page, 'app.seed');
-  await page.getByTestId('random-planet').click();
+  await menuAction(page, 'random-planet');
   expect(asked).toBe(false);
   expect(await appState<number>(page, 'app.seed')).not.toBe(before);
 });
@@ -185,7 +187,7 @@ test('pide confirmación antes de abrir un proyecto sobre el trabajo actual', as
     void d.dismiss();
   });
   const chooser = page.waitForEvent('filechooser', { timeout: 1000 }).catch(() => null);
-  await page.getByTestId('open-project').click();
+  await menuAction(page, 'open-project');
   expect(asked).toBe(true);
   expect(await chooser).toBeNull();
   expect(await appState<number>(page, 'app.project.layers[2].items.length')).toBe(1);

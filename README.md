@@ -12,7 +12,7 @@
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/editor.webp" alt="The editor in flat view: a generated planet with continent, sea and city names, a dashed route showing its distance and travel time, and a highlighted kingdom with its area. Layers are on the left and settings on the right.">
+  <img src="docs/screenshots/editor.webp" alt="The editor in flat view: a generated planet with continent, sea and city names, a highlighted kingdom with its area, and a selected dashed route showing its distance and travel time. Layers are on the left, the tools in the top bar, and the route's properties on the right.">
 </p>
 
 ## Why
@@ -28,7 +28,7 @@ Worldbuilders usually draw maps flat, but planets are round. Globe Map Editor wr
 - **Desktop first, but usable on phones and tablets.**
 
 <p align="center">
-  <img src="docs/screenshots/globe.webp" alt="The same world on the globe: the route curves along the shortest path, and the kingdom and its capital are drawn on the sphere." width="800">
+  <img src="docs/screenshots/globe.webp" alt="The same world on the globe: the route curves along the shortest path, and the kingdom and its capital are drawn on the sphere. The Planet tab on the right shows the globe settings." width="800">
 </p>
 
 <sub>The world in these screenshots (Aldmere, Norvhal, the Kingdom of Vael…) is fictional, made with the app's random planet generator.</sub>
@@ -37,26 +37,35 @@ Worldbuilders usually draw maps flat, but planets are round. Globe Map Editor wr
 
 Open **<https://jgalilea.github.io/globe-map-editor/>**. There is nothing to install and no account.
 
-1. Click **Upload map** (or drag an image onto the window). An equirectangular image with a 2:1 aspect ratio wraps the globe without distortion; other ratios are stretched to 2:1. To try it out first, press **Random** for a generated planet.
+1. Click **Upload map** (or drag an image onto the window). An equirectangular image with a 2:1 aspect ratio wraps the globe without distortion; other ratios are stretched to 2:1. To try it out first, choose **File → Random planet**.
 2. Pick a tool in the top bar (**Name**, **Route**, **Region**, **Wand**, **Measure**) and click on the map.
-3. Switch between **Flat** and **Globe** at any time; every tool works in both views.
-4. Your work is saved in the browser as you go. Use **Save** to keep a `.json` project file you can **Open** later or on another computer.
+3. Switch between **Flat** and **Globe** with the buttons at the top left of the map, at any time; every tool works in both views.
+4. Your work is saved in the browser as you go. Use **File → Save project** (Ctrl+S) to keep a `.json` project file you can open later or on another computer with **File → Open project…** (Ctrl+O).
+
+## The screen
+
+- **Top bar**: the world's name, the **File** menu and **Upload map** on the left; the tools, undo and redo in the middle; the **Export** menu, the language and **Help** (?) on the right.
+- **Left panel**: the layers and what each one holds.
+- **Map**: the **Flat** / **Globe** switch at the top left, with the options of the current tool below it (the name type, or the wand's tolerance); the map **Centre** and the button that fits the view at the top right; a one-line hint at the bottom.
+- **Right panel**, in two tabs:
+  - **Properties**: whatever is selected, or the measurement while you measure. With nothing selected it says how to start.
+  - **Planet**: scale and units, the globe settings and the GIF animation.
 
 ## Features
 
 ### Planet from an image
 
-Upload a map, or drag it onto the window. The ideal is an equirectangular projection (2:1 ratio). Other ratios are adapted to 2:1. Without an image, a procedural planet is generated (**Random**).
+Upload a map, or drag it onto the window. The ideal is an equirectangular projection (2:1 ratio). Other ratios are adapted to 2:1. Without an image, a procedural planet is generated (**File → Random planet**).
 
 Images up to 16,384 px per side, 128 megapixels and 200 MB per file are accepted.
 
 ### Flat or globe view
 
-The **Flat** and **Globe** buttons switch views, and all tools work in both. On the globe, a compass and N/S marks show where north is, and the **rotation axis** can be shown too (optional). Globe settings cover auto-rotation and its speed, axial tilt, lighting, atmosphere and its colour, stars and the background.
+The **Flat** and **Globe** buttons switch views, and all tools work in both. On the globe, a compass and N/S marks show where north is, and the **rotation axis** can be shown too (optional). The globe settings, in the **Planet** tab, cover auto-rotation and its speed, axial tilt, lighting, atmosphere and its colour, stars and the background.
 
 ### Names (T)
 
-Continents, regions or kingdoms, cities, capitals and seas, with font, size, colour, outline, letter spacing, rotation and symbol. Quick styles set up each kind in one click.
+Continents, regions or kingdoms, cities, capitals and seas, with font, size, colour, outline, letter spacing, rotation and symbol. Choose the **Name type** over the map before you click, or use the quick styles in its properties afterwards.
 
 - **Fonts**: the basic system fonts, a selection of [Google Fonts](https://fonts.google.com) suited to maps (fantasy and medieval, classic, science fiction, modern, handwritten), or any other Google font by typing its name. Fonts are downloaded from Google the first time they are used and kept for offline work. The app only contacts Google if you choose one of its fonts.
 - **Symbols**: a drop-down of icons grouped by theme. The themes are basic shapes (dot, star, square), fantasy and medieval (castle, sailboat, temple, dragon…), modern (city, ship, airport, factory…), science fiction (rocket, planet, UFO, satellite…), nature (forest, volcano, lake…), and map and general (port, lighthouse, bridge, shop…). There are 69 icons in total.
@@ -78,15 +87,15 @@ Regions are polygons with a colour fill, or transparent (opacity 0). Use them fo
 
 ### Magic wand (W)
 
-Click inside an area of the image (a continent, a sea, a coloured country…) to create a region that **follows the borders drawn** on the map. You can adjust the colour tolerance and the outline simplification, and choose whether holes such as lakes and text are filled. Afterwards it edits like any other region.
+Click inside an area of the image (a continent, a sea, a coloured country…) to create a region that **follows the borders drawn** on the map. Over the map you can adjust the colour tolerance and the outline simplification, and choose whether holes such as lakes and text are filled. Afterwards it edits like any other region.
 
 ### Layers
 
-By default there are four layers: Names, Routes, Regions and Continents. You can add more layers, and hide, fade, rename, reorder or delete them. Items can be moved from one layer to another.
+By default there are four layers: Names, Routes, Regions and Continents. You can add more with **+ Layer**, and hide, fade, rename, reorder or delete them. Click a layer to make it active: new items go into it, and its opacity shows. The move and delete buttons appear when you point at a layer. Items can be moved from one layer to another.
 
 ### Scale and measuring
 
-**Planet radius**:
+Scale and units are in the **Planet** tab. **Planet radius**:
 - Reference sizes: Earth, Mars, Moon, small, giant.
 - Units: kilometres, miles, leagues, or a custom unit.
 
@@ -94,7 +103,7 @@ By default there are four layers: Names, Routes, Regions and Continents. You can
 - Shown or hidden, with or without a background box.
 - Position, size, divisions, colour and caption.
 
-**Measure** (M):
+**Measure** (M), shown in the **Properties** tab while you measure:
 - Distances along the drawn path and along the great circle, plus the enclosed area.
 - **Calibrate the scale** from a known distance.
 - Turn the measurement into a route.
@@ -107,35 +116,39 @@ Every slider has a number field beside it, so you can type a value or step it wi
 
 ### Autosave
 
-The uploaded map and all edits are saved in the browser (IndexedDB) and come back when you reload or reopen the site. **New** starts a map from scratch.
+The uploaded map and all edits are saved in the browser (IndexedDB) and come back when you reload or reopen the site. **File → New map** starts a map from scratch.
 
 Actions that cannot be undone ask for confirmation: replacing your map, opening another project, starting a new one and deleting the GIF. Everything else can be undone with Ctrl+Z.
 
 ### Animated GIF
 
-Create a GIF of the planet spinning, then download it, or delete it and make another. You can set the size, the speed (also in reverse), the frames per second, the axial tilt and the camera angle. Each GIF makes exactly one turn and loops seamlessly.
+**Export → Animated GIF…** opens its settings in the **Planet** tab. Create a GIF of the planet spinning, then download it, or delete it and make another. You can set the size, the speed (also in reverse), the frames per second, the axial tilt and the camera angle. Each GIF makes exactly one turn and loops seamlessly.
 
 ### Export
 
-- **Map PNG**: the flat map with every visible layer and the scale bar.
-- **Globe PNG**: the globe image, from either view.
-- **Save**: a `.json` project with the image and the layers, to keep editing later.
+From the **Export** menu:
+- **Map image (PNG)**: the flat map with every visible layer and the scale bar.
+- **Globe image (PNG)**: the globe image, from either view.
+- **Animated GIF…**: see above.
+
+**File → Save project** (Ctrl+S) saves a `.json` project with the image and the layers, to keep editing later.
 
 ### Phones and tablets
 
 The app is designed for desktop, but works with a finger too.
 
 On narrow screens (a phone, or a tablet in portrait):
-- The layers and properties panels open as drawers from the buttons on the left of the map.
-- The top bar scrolls sideways.
+- The tools, undo and redo move to a bar at the bottom of the screen, within reach of the thumb.
+- The layers and properties panels open as drawers, from the buttons at the top left and top right of the map.
+- On a phone, **Upload map** moves into the **File** menu.
 - In portrait, the flat map fills the height; drag sideways to see the rest.
 
 While you draw, **Finish**, **Last point** and **Cancel** buttons appear. They stand in for Enter, removing the last point and Esc.
 
-Pinch to zoom and drag to move the map. Touch and hold a point to delete it. Control points are bigger when you use touch. A tablet in landscape shows all three panels, as on desktop.
+Pinch to zoom and drag to move the map. Touch and hold a point to delete it. Control points are bigger when you use touch. A tablet in landscape shows all three panels, as on desktop; without a mouse, the active layer shows its move and delete buttons.
 
 <p align="center">
-  <img src="docs/screenshots/phone.webp" alt="The editor on a phone: the map fills the screen, with buttons to open the layers and properties drawers." width="270">
+  <img src="docs/screenshots/phone.webp" alt="The editor on a phone: the map fills the screen, with buttons to open the layers and properties drawers, and the tools in a bar at the bottom." width="270">
   &nbsp;
   <img src="docs/screenshots/phone-panel.webp" alt="The properties drawer open on a phone, editing the route's colour, line, travel mode and speed, with its distance and duration." width="270">
 </p>
@@ -155,6 +168,7 @@ Pinch to zoom and drag to move the map. Touch and hold a point to delete it. Con
 | Delete / Backspace | Delete the selected item |
 | Alt+click | Delete a point |
 | Ctrl+Z / Ctrl+Y | Undo / redo |
+| Ctrl+S / Ctrl+O | Save / open a project |
 | Mouse wheel | Zoom |
 
 ## Languages
@@ -207,4 +221,4 @@ On `main` it also publishes the site to **GitHub Pages**. To enable this on a fo
 
 ## License
 
-[MIT](LICENSE). The bundled libraries (three.js, gifenc and [Tabler Icons](https://tabler.io/icons)) are also MIT licensed; their notices are shown in the app's **Help** panel, under *Third-party licences*. Google Fonts you choose are downloaded from Google under their own licences (mostly the SIL Open Font License).
+[MIT](LICENSE). The bundled libraries (three.js, gifenc and [Tabler Icons](https://tabler.io/icons)) are also MIT licensed; their notices are shown in the app's **Help** (the ? button), under *Third-party licences*. Google Fonts you choose are downloaded from Google under their own licences (mostly the SIL Open Font License).

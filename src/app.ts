@@ -41,6 +41,7 @@ import { createGlobeGif, renderGlobePng, type GifOptions } from './gif';
 import { gifPlan } from './gif-plan';
 import type { Pixels, WandOptions } from './wand';
 import { icon, withIcon, type IconName } from './icons';
+import { menuButton } from './menu';
 import { BASIC_FONTS, GOOGLE_FONT_GROUPS, cleanFamily, googleFamily, googleFontValue, loadGoogleFont } from './fonts';
 import { MARKER_GROUPS, markerSvg } from './map-icons';
 import { loadState, saveState } from './storage';
@@ -77,25 +78,26 @@ const TOOLS: Array<{ id: Tool; name: string; key: string; icon: IconName }> = [
 ];
 
 const ITEM_ICONS: Record<Item['kind'], IconName> = { label: 'typography', route: 'route', region: 'polygon' };
+const LAYER_ICONS: Record<LayerType, IconName> = { labels: 'typography', routes: 'route', regions: 'polygon' };
+const KIND_NAMES: Record<Item['kind'], string> = { label: t('Nombre'), route: t('Ruta'), region: t('Región') };
 
 const HINTS: Record<Tool, string> = {
-  select:
-    t('Clic para seleccionar. Arrastra los puntos para editar y los puntos intermedios ◦ para añadir giros. Alt+clic borra un punto. Arrastra el fondo para mover la vista (en el plano, hacia los lados cambia el centro del mapa).'),
-  label: t('Clic en el mapa para colocar un nombre (elige el tipo arriba). Luego escribe el texto en el panel de propiedades.'),
-  route: t('Clic para añadir puntos. Doble clic, Intro o clic derecho para terminar. Esc cancela.'),
-  region: t('Clic para añadir vértices. Clic en el primer punto, doble clic o Intro para cerrar. Esc cancela.'),
-  wand: t('Clic dentro de una zona del mapa (continente, mar, país…) para crear una región que sigue sus bordes. Ajusta la tolerancia si se queda corta o se desborda.'),
-  measure: t('Clic para medir distancias entre puntos (también el área encerrada). Esc borra la medición.'),
+  select: t('Clic para seleccionar · arrastra los puntos para editar · Alt+clic borra un punto'),
+  label: t('Clic en el mapa para colocar un nombre'),
+  route: t('Clic para añadir puntos · doble clic o Intro para terminar · Esc cancela'),
+  region: t('Clic para añadir vértices · clic en el primero o Intro para cerrar · Esc cancela'),
+  wand: t('Clic dentro de una zona del mapa para crear una región que sigue sus bordes'),
+  measure: t('Clic en dos o más puntos para medir · Esc borra la medición'),
 };
 
 /** The same hints for touch screens (tap, hold, pinch and the on-screen buttons). */
 const TOUCH_HINTS: Record<Tool, string> = {
-  select: t('Toca para seleccionar. Arrastra los puntos para editarlos; mantén pulsado un punto para borrarlo. Arrastra para mover el mapa y pellizca para hacer zoom.'),
-  label: t('Toca el mapa para colocar un nombre y escribe el texto en el panel de propiedades.'),
-  route: t('Toca para añadir puntos y pulsa «Terminar» al acabar.'),
-  region: t('Toca para añadir vértices y pulsa «Terminar» para cerrar la región.'),
-  wand: t('Toca dentro de una zona del mapa para crear una región que sigue sus bordes.'),
-  measure: t('Toca dos o más puntos para medir la distancia.'),
+  select: t('Toca para seleccionar · mantén pulsado un punto para borrarlo · pellizca para hacer zoom'),
+  label: t('Toca el mapa para colocar un nombre'),
+  route: t('Toca para añadir puntos y pulsa «Terminar» al acabar'),
+  region: t('Toca para añadir vértices y pulsa «Terminar» para cerrar la región'),
+  wand: t('Toca dentro de una zona del mapa para crear una región que sigue sus bordes'),
+  measure: t('Toca dos o más puntos para medir la distancia'),
 };
 
 /** Licences of the libraries bundled into the app (MIT asks to keep their notice with every copy). */
@@ -220,6 +222,7 @@ export class App implements EditorHost {
   selectionChanged(): void {
     this.refreshLayers();
     this.refreshProps();
+    if (this.editor.selected) this.showTab('props');
     // On a phone, a new name needs its text typed in the properties panel: open it.
     const item = this.editor.selected;
     const total = this.project.layers.reduce((n, l) => n + l.items.length, 0);
@@ -232,19 +235,19 @@ export class App implements EditorHost {
 
   toolChanged(): void {
     this.refreshToolbar();
+    if (this.editor.tool === 'measure') this.showTab('props');
   }
 
   measureChanged(): void {
     this.refreshMeasure();
+    this.refreshPropsPane();
   }
 
   cursorMoved(uv: UV | null): void {
     const el = this.els.status;
     if (!el) return;
-    if (!uv) {
-      el.textContent = '—';
-      return;
-    }
+    el.hidden = !uv;
+    if (!uv) return;
     const ll = uvToLatLon({ u: ((uv.u % 1) + 1) % 1, v: uv.v });
     const lat = `${formatNumber(Math.abs(ll.lat), 2)}° ${ll.lat >= 0 ? 'N' : 'S'}`;
     const lon = `${formatNumber(Math.abs(ll.lon), 2)}° ${ll.lon >= 0 ? 'E' : t('O')}`;
@@ -474,7 +477,7 @@ export class App implements EditorHost {
     } catch (err) {
       if (!this.saveWarned) {
         this.saveWarned = true;
-        this.toast(t('No se pudo guardar automáticamente en el navegador ({0}). Usa «Guardar» para no perder el trabajo.', (err as Error).message), true);
+        this.toast(t('No se pudo guardar automáticamente en el navegador ({0}). Usa «Archivo → Guardar proyecto» para no perder el trabajo.', (err as Error).message), true);
       }
     }
   }
@@ -509,7 +512,7 @@ export class App implements EditorHost {
 
   /** Starts over with an empty project and a generated planet. */
   async newProject(): Promise<void> {
-    if (!confirm(t('¿Empezar un mapa nuevo? Se borrará el trabajo actual de este navegador (guárdalo antes con «Guardar» si lo quieres conservar).'))) return;
+    if (!confirm(t('¿Empezar un mapa nuevo? Se borrará el trabajo actual de este navegador (guárdalo antes con «Archivo → Guardar proyecto» si lo quieres conservar).'))) return;
     // Reset synchronously (no await before this point), then overwrite the saved session.
     clearTimeout(this.saveTimer);
     this.project = createProject();
@@ -646,6 +649,8 @@ export class App implements EditorHost {
     this.activeLayerId = id;
     for (const el of this.els.layers.querySelectorAll<HTMLElement>('[data-testid="layer"]')) {
       el.classList.toggle('active', el.dataset.layerId === id);
+      const opts = el.querySelector<HTMLElement>('.layer-opts');
+      if (opts) opts.hidden = el.dataset.layerId !== id;
     }
   }
 
@@ -689,19 +694,22 @@ export class App implements EditorHost {
 
     const toolButtons = TOOLS.map((tool) =>
       h('button', {
+        class: 'tool',
         testid: `tool-${tool.id}`,
         title: `${tool.name} (${tool.key.toUpperCase()})`,
+        'aria-label': tool.name,
         onclick: () => this.editor.setTool(tool.id),
         'data-tool': tool.id,
       }, ...withIcon(tool.icon, tool.name)),
     );
-    this.els.tools = h('div', { class: 'group' }, ...toolButtons);
+    this.els.tools = h('div', { class: 'segmented tools', role: 'toolbar', 'aria-label': t('Herramientas') }, ...toolButtons);
 
     const presetSelect = h('select', { testid: 'label-preset', title: t('Tipo de nombre') });
     for (const [id, p] of Object.entries(LABEL_PRESETS)) presetSelect.append(h('option', { value: id, text: p.name }));
     presetSelect.value = this.editor.labelPreset;
     presetSelect.addEventListener('change', () => (this.editor.labelPreset = presetSelect.value as LabelPreset));
     this.els.presetSelect = presetSelect;
+    this.els.labelOptions = h('label', { class: 'tool-option', testid: 'label-options' }, h('span', { class: 'muted', text: t('Tipo de nombre') }), presetSelect);
 
     const wo = this.editor.wandOptions;
     const num = (value: number, min: number, max: number, step: number, testid: string, title: string, set: (v: number) => void) => {
@@ -715,7 +723,7 @@ export class App implements EditorHost {
     };
     const holes = h('input', { type: 'checkbox', checked: wo.fillHoles, testid: 'wand-holes' });
     const wandReset = h('button', {
-      class: 'icon reset',
+      class: 'icon ghost reset',
       title: t('Restablecer valores predeterminados (tolerancia {0}, simplificar {1})', DEFAULT_WAND.tolerance, DEFAULT_WAND.detail),
       testid: 'wand-reset',
       onclick: () => {
@@ -730,52 +738,51 @@ export class App implements EditorHost {
     });
     this.els.wandOptions = h(
       'div',
-      { class: 'group wand-options', testid: 'wand-options' },
-      h('label', { class: 'muted small', title: t('Cuánto puede variar el color dentro de la zona (0–255)') }, t('Tolerancia ')),
-      num(wo.tolerance, 0, 255, 2, 'wand-tolerance', t('Tolerancia de color (0–255)'), (v) => (wo.tolerance = v)),
-      h('label', { class: 'muted small', title: t('Simplificación del contorno en píxeles: más alto = menos vértices') }, t('Simplificar ')),
-      num(wo.detail, 0.5, 20, 0.5, 'wand-detail', t('Simplificación (px)'), (v) => (wo.detail = v)),
-      h('label', { class: 'muted small', title: t('Ignorar lagos, textos y huecos dentro de la zona') }, holes, t(' Rellenar huecos')),
+      { class: 'wand-options', testid: 'wand-options' },
+      h('label', { class: 'tool-option', title: t('Cuánto puede variar el color dentro de la zona (0–255)') }, h('span', { class: 'muted', text: t('Tolerancia') }), num(wo.tolerance, 0, 255, 2, 'wand-tolerance', t('Tolerancia de color (0–255)'), (v) => (wo.tolerance = v))),
+      h('label', { class: 'tool-option', title: t('Simplificación del contorno en píxeles: más alto = menos vértices') }, h('span', { class: 'muted', text: t('Simplificar') }), num(wo.detail, 0.5, 20, 0.5, 'wand-detail', t('Simplificación (px)'), (v) => (wo.detail = v))),
+      h('label', { class: 'tool-option check', title: t('Ignorar lagos, textos y huecos dentro de la zona') }, holes, h('span', { text: t('Rellenar huecos') })),
       wandReset,
     );
+    this.els.toolOptions = h('div', { class: 'tool-options floating', testid: 'tool-options' }, this.els.labelOptions, this.els.wandOptions);
 
-    this.els.undo = h('button', { class: 'icon', title: t('Deshacer (Ctrl+Z)'), testid: 'undo', onclick: () => this.undo() }, icon('arrow-back-up'));
-    this.els.redo = h('button', { class: 'icon', title: t('Rehacer (Ctrl+Y)'), testid: 'redo', onclick: () => this.redo() }, icon('arrow-forward-up'));
-    this.els.btnFlat = h('button', { testid: 'view-flat', onclick: () => this.setView('flat') }, ...withIcon('map', t('Plano')));
-    this.els.btnGlobe = h('button', { testid: 'view-globe', onclick: () => this.setView('globe') }, ...withIcon('world', t('Globo')));
+    this.els.undo = h('button', { class: 'icon', title: t('Deshacer (Ctrl+Z)'), 'aria-label': t('Deshacer'), testid: 'undo', onclick: () => this.undo() }, icon('arrow-back-up', 18));
+    this.els.redo = h('button', { class: 'icon', title: t('Rehacer (Ctrl+Y)'), 'aria-label': t('Rehacer'), testid: 'redo', onclick: () => this.redo() }, icon('arrow-forward-up', 18));
+    this.els.btnFlat = h('button', { testid: 'view-flat', title: t('Mapa plano'), onclick: () => this.setView('flat') }, ...withIcon('map', t('Plano')));
+    this.els.btnGlobe = h('button', { testid: 'view-globe', title: t('Globo 3D'), onclick: () => this.setView('globe') }, ...withIcon('world', t('Globo')));
+
+    const upload = () => this.confirmReplaceImage() && fileInput.click();
+    this.openProjectDialog = () => this.confirmReplaceProject() && projectInput.click();
+    const fileMenu = menuButton(withIcon('file', t('Archivo')), [
+      { label: t('Nuevo mapa'), icon: 'file-plus', testid: 'new-project', title: t('Empezar un mapa nuevo'), onSelect: () => void this.newProject() },
+      { label: t('Abrir proyecto…'), icon: 'folder-open', hint: 'Ctrl+O', testid: 'open-project', title: t('Abrir proyecto (.json)'), onSelect: () => this.openProjectDialog() },
+      { label: t('Guardar proyecto'), icon: 'device-floppy', hint: 'Ctrl+S', testid: 'save-project', title: t('Guardar proyecto (.json)'), onSelect: () => this.saveProject() },
+      null,
+      { label: t('Subir imagen del mapa…'), icon: 'upload', testid: 'upload-image', title: t('Subir un mapa equirectangular (proporción 2:1)'), onSelect: upload },
+      { label: t('Planeta aleatorio'), icon: 'dice-5', testid: 'random-planet', title: t('Generar un planeta aleatorio'), onSelect: () => this.randomPlanet() },
+    ], { testid: 'file-menu', title: t('Archivo') });
+    const exportMenu = menuButton(withIcon('download', t('Exportar')), [
+      { label: t('Imagen del mapa (PNG)'), icon: 'map-down', testid: 'export-map', title: t('Descargar el mapa plano con todas las capas visibles'), onSelect: () => void this.exportMapPng() },
+      { label: t('Imagen del globo (PNG)'), icon: 'world-download', testid: 'export-globe', title: t('Descargar la vista actual del globo'), onSelect: () => this.exportGlobePng() },
+      { label: t('Animación GIF…'), icon: 'movie', testid: 'export-gif', title: t('Crear un GIF del planeta girando'), onSelect: () => this.showGifPanel() },
+    ], { testid: 'export-menu', title: t('Exportar') });
+    const helpButton = h('button', { class: 'icon', testid: 'help', title: t('Ayuda'), 'aria-label': t('Ayuda'), onclick: () => this.openHelp() }, icon('help', 20));
 
     const topbar = h(
       'header',
       { class: 'topbar' },
-      h('div', { class: 'brand' }, icon('world', 20), h('span', { class: 'brand-name' }, 'Globe Map Editor')),
-      projectName,
       h(
         'div',
-        { class: 'group' },
-        h('button', { class: 'primary', testid: 'upload', onclick: () => this.confirmReplaceImage() && fileInput.click(), title: t('Subir un mapa equirectangular (proporción 2:1)') }, ...withIcon('upload', t('Subir mapa'))),
-        h('button', { testid: 'random-planet', title: t('Generar un planeta aleatorio'), onclick: () => this.randomPlanet() }, ...withIcon('dice-5', t('Aleatorio'))),
+        { class: 'topbar-start' },
+        h('div', { class: 'brand', title: 'Globe Map Editor' }, icon('world', 22), h('span', { class: 'brand-name' }, 'Globe Map Editor')),
+        projectName,
+        fileMenu,
+        h('button', { class: 'upload', testid: 'upload', onclick: upload, title: t('Subir un mapa equirectangular (proporción 2:1)') }, ...withIcon('upload', t('Subir mapa'))),
         fileInput,
         projectInput,
       ),
-      h('div', { class: 'sep' }),
-      h('div', { class: 'group' }, this.els.btnFlat, this.els.btnGlobe),
-      h('div', { class: 'sep' }),
-      this.els.tools,
-      presetSelect,
-      this.els.wandOptions,
-      h('div', { class: 'sep' }),
-      h('div', { class: 'group' }, this.els.undo, this.els.redo),
-      h('div', { class: 'spacer' }),
-      h(
-        'div',
-        { class: 'group actions' },
-        h('button', { testid: 'export-map', title: t('Descargar el mapa plano con todas las capas visibles'), onclick: () => this.exportMapPng() }, ...withIcon('map-down', t('Mapa PNG'))),
-        h('button', { testid: 'export-globe', title: t('Descargar la vista actual del globo'), onclick: () => this.exportGlobePng() }, ...withIcon('world-download', t('Globo PNG'))),
-        h('button', { testid: 'new-project', title: t('Empezar un mapa nuevo'), onclick: () => this.newProject() }, ...withIcon('file-plus', t('Nuevo'))),
-        h('button', { testid: 'save-project', title: t('Guardar proyecto (.json)'), onclick: () => this.saveProject() }, ...withIcon('device-floppy', t('Guardar'))),
-        h('button', { testid: 'open-project', title: t('Abrir proyecto (.json)'), onclick: () => this.confirmReplaceProject() && projectInput.click() }, ...withIcon('folder-open', t('Abrir'))),
-        this.buildLanguageMenu(),
-      ),
+      h('div', { class: 'topbar-center' }, this.els.tools, h('div', { class: 'segmented history' }, this.els.undo, this.els.redo)),
+      h('div', { class: 'topbar-end' }, exportMenu, this.buildLanguageMenu(), helpButton),
     );
 
     // Viewport
@@ -783,25 +790,32 @@ export class App implements EditorHost {
     const globeView = h('div', { class: 'view', testid: 'globe-view', hidden: true });
     this.els.flatView = flatView;
     this.els.globeView = globeView;
-    this.els.hint = h('div', { class: 'hint', testid: 'hint' });
-    this.els.status = h('div', { class: 'statusbar', testid: 'status' }, '—');
+    this.els.hint = h('div', { class: 'hint', testid: 'hint', role: 'status' });
+    this.els.status = h('div', { class: 'statusbar', testid: 'status', hidden: true });
+    const drawerButton = (side: 'left' | 'right', testid: string, name: IconName, label: string) =>
+      h('button', { class: 'icon drawer-button', testid, title: label, 'aria-label': label, onclick: () => this.openDrawer(side) }, icon(name, 20));
     const viewport = h(
       'section',
       { class: 'viewport loading', testid: 'viewport' },
       h('div', { class: 'loading-overlay', testid: 'loading' }, t('Cargando…')),
       flatView,
       globeView,
-      this.els.hint,
-      h('div', { class: 'view-buttons' }, this.buildCentreControl(), h('button', { title: t('Encajar / restablecer vista'), testid: 'fit-view', onclick: () => this.fitView(), class: 'icon' }, icon('arrows-maximize'))),
-      this.els.status,
-      h('div', { class: 'drop-overlay' }, t('Suelta aquí la imagen del mapa o un proyecto .json')),
       h(
         'div',
-        { class: 'drawer-buttons' },
-        h('button', { class: 'icon', testid: 'open-layers', title: t('Capas'), 'aria-label': t('Capas'), onclick: () => this.openDrawer('left') }, icon('stack-2', 20)),
-        h('button', { class: 'icon', testid: 'open-props', title: t('Propiedades'), 'aria-label': t('Propiedades'), onclick: () => this.openDrawer('right') }, icon('adjustments-horizontal', 20)),
+        { class: 'overlay-start' },
+        h('div', { class: 'overlay-row' }, h('div', { class: 'segmented view-switch floating' }, this.els.btnFlat, this.els.btnGlobe), drawerButton('left', 'open-layers', 'stack-2', t('Capas'))),
+        this.els.toolOptions,
       ),
-      this.buildDrawActions(),
+      h(
+        'div',
+        { class: 'overlay-end' },
+        this.buildCentreControl(),
+        h('button', { class: 'icon floating', title: t('Encajar / restablecer vista'), 'aria-label': t('Encajar / restablecer vista'), testid: 'fit-view', onclick: () => this.fitView() }, icon('arrows-maximize', 18)),
+        drawerButton('right', 'open-props', 'adjustments-horizontal', t('Propiedades')),
+      ),
+      h('div', { class: 'overlay-bottom' }, this.els.hint, this.buildDrawActions()),
+      this.els.status,
+      h('div', { class: 'drop-overlay' }, h('div', {}, icon('upload', 32), h('div', { text: t('Suelta aquí la imagen del mapa o un proyecto .json') }))),
     );
     this.els.viewport = viewport;
     viewport.addEventListener('dragover', (e) => {
@@ -819,36 +833,43 @@ export class App implements EditorHost {
       this.loadImageFile(f).catch((err: Error) => this.toast(err.message, true));
     });
 
-    // Sidebars
+    // Left: layers
+    const closeDrawer = (side: string) =>
+      h('button', { class: 'icon drawer-close', testid: `close-${side}`, title: t('Cerrar'), 'aria-label': t('Cerrar'), onclick: () => this.openDrawer(null) }, icon('x', 18));
     this.els.layers = h('div', { class: 'layers', testid: 'layers' });
-    const addType = h('select', { testid: 'new-layer-type' });
-    (['labels', 'routes', 'regions'] as LayerType[]).forEach((t) => addType.append(h('option', { value: t, text: LAYER_TYPE_NAMES[t] })));
+    const addLayerMenu = menuButton(
+      [icon('plus', 16), h('span', { class: 'btn-label', text: t('Capa') })],
+      (['labels', 'routes', 'regions'] as LayerType[]).map((type) => ({ label: LAYER_TYPE_NAMES[type], icon: LAYER_ICONS[type], testid: `add-layer-${type}`, onSelect: () => void this.addLayer(type) })),
+      { testid: 'add-layer', title: t('Añadir una capa'), class: 'small' },
+    );
     const left = h(
       'aside',
       { class: 'left' },
-      panel(t('Capas'), true, this.els.layers, h('div', { class: 'add-layer' }, addType, h('button', { testid: 'add-layer', onclick: () => this.addLayer(addType.value as LayerType) }, t('+ Capa'))), h('p', { class: 'muted small', text: t('Las capas de arriba se dibujan encima. Los elementos nuevos van a la capa activa si es del tipo adecuado.') })),
-      panel(t('Ayuda'), false, h('div', { class: 'small muted' }, ...helpLines())),
+      h('div', { class: 'aside-head' }, h('h2', { text: t('Capas'), title: t('Las capas de arriba se dibujan encima. Los elementos nuevos van a la capa activa si es del tipo adecuado.') }), addLayerMenu, closeDrawer('left')),
+      this.els.layers,
     );
 
+    // Right: properties of the selection / planet settings, in two tabs
     this.els.props = h('div', { testid: 'props' });
     this.els.measure = h('div', { testid: 'measure' });
+    this.els.measureSection = h('section', { class: 'section', testid: 'measure-section' }, h('h3', { text: t('Medir distancias') }), this.els.measure);
     this.els.scale = h('div', { testid: 'scale' });
     this.els.globeSettings = h('div', { testid: 'globe-settings' });
     this.els.gif = h('div', { testid: 'gif' });
-    const right = h(
-      'aside',
-      { class: 'right' },
-      panel(t('Propiedades'), true, this.els.props),
-      panel(t('Medir distancias'), true, this.els.measure),
+    this.els.gifPanel = panel(t('Animación GIF'), false, this.els.gif);
+    const tab = (id: 'props' | 'planet', label: string, name: IconName) =>
+      h('button', { class: 'tab', role: 'tab', testid: `tab-${id}`, 'data-tab': id, onclick: () => this.showTab(id) }, ...withIcon(name, label));
+    this.els.tabs = h('div', { class: 'tabs', role: 'tablist' }, tab('props', t('Propiedades'), 'adjustments-horizontal'), tab('planet', t('Planeta'), 'planet'), closeDrawer('right'));
+    this.els.propsPane = h('div', { class: 'tab-pane', role: 'tabpanel', 'data-pane': 'props' }, this.els.props, this.els.measureSection);
+    this.els.planetPane = h(
+      'div',
+      { class: 'tab-pane', role: 'tabpanel', 'data-pane': 'planet', hidden: true },
       panel(t('Escala y unidades'), true, this.els.scale),
       panel(t('Globo'), false, this.els.globeSettings),
-      panel(t('Animación GIF'), false, this.els.gif),
+      this.els.gifPanel,
     );
+    const right = h('aside', { class: 'right' }, this.els.tabs, this.els.propsPane, this.els.planetPane);
 
-    const closeDrawer = (side: string) =>
-      h('button', { class: 'icon drawer-close', testid: `close-${side}`, title: t('Cerrar'), 'aria-label': t('Cerrar'), onclick: () => this.openDrawer(null) }, icon('x', 18));
-    left.prepend(closeDrawer('left'));
-    right.prepend(closeDrawer('right'));
     const backdrop = h('div', {
       class: 'drawer-backdrop',
       testid: 'drawer-backdrop',
@@ -862,7 +883,8 @@ export class App implements EditorHost {
     this.els.main = main;
     // Back to the wide layout: no drawers.
     this.compactQuery.addEventListener('change', () => this.openDrawer(null));
-    this.root.append(topbar, main);
+    this.root.append(topbar, main, this.buildHelpDialog());
+    this.showTab('props');
 
     this.flat = new FlatView(flatView, () => this.composite, () => this.project, (ctx, view) => this.editor.drawOverlay(ctx, view));
     this.flat.onShiftChange = () => {
@@ -894,13 +916,51 @@ export class App implements EditorHost {
     return bar;
   }
 
+  /** Right panel: the selection's properties or the planet settings. */
+  showTab(id: 'props' | 'planet'): void {
+    for (const b of this.els.tabs.querySelectorAll<HTMLElement>('[role="tab"]')) {
+      const on = b.dataset.tab === id;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', String(on));
+    }
+    this.els.propsPane.hidden = id !== 'props';
+    this.els.planetPane.hidden = id !== 'planet';
+  }
+
+  /** "Export → Animated GIF…": the GIF section of the planet tab. */
+  showGifPanel(): void {
+    this.showTab('planet');
+    (this.els.gifPanel as HTMLDetailsElement).open = true;
+    if (this.compact) this.openDrawer('right');
+    requestAnimationFrame(() => this.els.gifPanel.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+  }
+
+  private openProjectDialog: () => void = () => undefined;
+
+  private buildHelpDialog(): HTMLElement {
+    const dialog = h('dialog', { class: 'help-dialog', testid: 'help-dialog', 'aria-label': t('Ayuda') });
+    const close = h('button', { class: 'icon', testid: 'help-close', title: t('Cerrar'), 'aria-label': t('Cerrar'), onclick: () => dialog.close() }, icon('x', 18));
+    dialog.append(h('div', { class: 'dialog-head' }, h('h2', {}, icon('help', 20), t('Ayuda')), close), h('div', { class: 'dialog-body' }, ...helpLines()));
+    // A click on the dimmed backdrop (outside the box) closes it.
+    dialog.addEventListener('click', (e) => {
+      if (e.target === dialog) dialog.close();
+    });
+    this.els.helpDialog = dialog;
+    return dialog;
+  }
+
+  openHelp(): void {
+    (this.els.helpDialog as HTMLDialogElement).showModal();
+  }
+
   /** Interface language menu. Changing it keeps the work (autosave) and reloads the page. */
   private buildLanguageMenu(): HTMLElement {
-    const select = h('select', { testid: 'language', class: 'language', title: t('Idioma'), 'aria-label': t('Idioma') });
-    for (const l of LANGS) select.append(h('option', { value: l.id, text: l.name }));
-    select.value = getLang();
-    select.addEventListener('change', () => void this.changeLanguage(select.value as Lang));
-    return select;
+    const current = getLang();
+    return menuButton(
+      [icon('language', 18), h('span', { class: 'lang-code', text: current.toUpperCase() })],
+      LANGS.map((l) => ({ label: l.name, icon: l.id === current ? 'check' : undefined, testid: `lang-${l.id}`, onSelect: () => void this.changeLanguage(l.id) })),
+      { testid: 'language', title: t('Idioma'), class: 'language' },
+    );
   }
 
   async changeLanguage(lang: Lang): Promise<void> {
@@ -928,7 +988,7 @@ export class App implements EditorHost {
     this.els.centreInput = input;
     this.els.centreControl = h(
       'div',
-      { class: 'centre-control', title: t('Cambia el meridiano central para dibujar rutas que crucen el borde del mapa. También puedes arrastrar el mapa hacia los lados.') },
+      { class: 'centre-control floating', title: t('Cambia el meridiano central para dibujar rutas que crucen el borde del mapa. También puedes arrastrar el mapa hacia los lados.') },
       h('span', { class: 'small muted', text: t('Centro') }),
       input,
       h('span', { class: 'small muted', text: '°' }),
@@ -962,7 +1022,7 @@ export class App implements EditorHost {
   /** Asks before opening a project over the current work. */
   confirmReplaceProject(): boolean {
     if (!this.baseImageDataUrl && !this.hasEdits()) return true;
-    return confirm(t('Abrir un proyecto reemplazará el mapa y todas las ediciones actuales. Guárdalos antes con «Guardar» si los quieres conservar. ¿Continuar?'));
+    return confirm(t('Abrir un proyecto reemplazará el mapa y todas las ediciones actuales. Guárdalos antes con «Archivo → Guardar proyecto» si los quieres conservar. ¿Continuar?'));
   }
 
   randomPlanet(): void {
@@ -973,6 +1033,8 @@ export class App implements EditorHost {
   }
 
   private onKey(e: KeyboardEvent): void {
+    // The help dialog is open: its keys (Esc, Tab) are its own.
+    if (document.querySelector('dialog[open]')) return;
     const target = e.target as HTMLElement;
     const typing = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
     const mod = e.ctrlKey || e.metaKey;
@@ -980,6 +1042,16 @@ export class App implements EditorHost {
       e.preventDefault();
       if (e.shiftKey) this.redo();
       else this.undo();
+      return;
+    }
+    if (mod && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      this.saveProject();
+      return;
+    }
+    if (mod && e.key.toLowerCase() === 'o') {
+      e.preventDefault();
+      this.openProjectDialog();
       return;
     }
     if (mod && e.key.toLowerCase() === 'y' && !typing) {
@@ -1031,8 +1103,10 @@ export class App implements EditorHost {
 
   refreshToolbar(): void {
     for (const b of this.els.tools.querySelectorAll('button')) b.classList.toggle('active', b.dataset.tool === this.editor.tool);
-    this.els.presetSelect.hidden = this.editor.tool !== 'label';
-    this.els.wandOptions.hidden = this.editor.tool !== 'wand';
+    const tool = this.editor.tool;
+    this.els.labelOptions.hidden = tool !== 'label';
+    this.els.wandOptions.hidden = tool !== 'wand';
+    this.els.toolOptions.hidden = tool !== 'label' && tool !== 'wand';
     (this.els.undo as HTMLButtonElement).disabled = !this.history.canUndo;
     (this.els.redo as HTMLButtonElement).disabled = !this.history.canRedo;
     this.els.btnFlat.classList.toggle('active', this.view === 'flat');
@@ -1040,12 +1114,13 @@ export class App implements EditorHost {
     const hint = (touchFirst() || this.editor.coarse ? TOUCH_HINTS : HINTS)[this.editor.tool];
     if (this.els.hint.textContent !== hint) {
       this.els.hint.textContent = hint;
-      // On small screens the hint covers the map: show it for a few seconds only.
+      // The hint shows for a few seconds after choosing a tool, then gets out of the way.
       this.els.hint.classList.remove('faded');
       clearTimeout(this.hintTimer);
-      if (this.compact) this.hintTimer = window.setTimeout(() => this.els.hint.classList.add('faded'), 6000);
+      this.hintTimer = window.setTimeout(() => this.els.hint.classList.add('faded'), this.compact ? 5000 : 8000);
     }
-    this.els.viewport.dataset.tool = this.editor.tool;
+    this.els.viewport.dataset.tool = tool;
+    this.refreshPropsPane();
   }
 
   refreshLayers(): void {
@@ -1053,7 +1128,7 @@ export class App implements EditorHost {
     box.replaceChildren();
     const layers = [...this.project.layers].reverse();
     for (const layer of layers) {
-      const visible = h('input', { type: 'checkbox', checked: layer.visible, title: 'Visible', testid: 'layer-visible' });
+      const visible = h('input', { type: 'checkbox', checked: layer.visible, title: t('Mostrar u ocultar la capa'), 'aria-label': t('Mostrar u ocultar la capa'), testid: 'layer-visible' });
       visible.addEventListener('click', (e) => e.stopPropagation());
       visible.addEventListener('change', () => {
         layer.visible = visible.checked;
@@ -1095,21 +1170,45 @@ export class App implements EditorHost {
         e.stopPropagation();
         fn();
       };
+      const active = layer.id === this.activeLayerId;
       const head = h(
         'div',
         { class: 'layer-head', onclick: () => this.setActiveLayer(layer.id) },
         visible,
+        icon(LAYER_ICONS[layer.type], 15),
         name,
-        h('span', { class: 'layer-type', text: `${LAYER_TYPE_NAMES[layer.type]} · ${layer.items.length}` }),
+        h('span', { class: 'layer-type', title: `${LAYER_TYPE_NAMES[layer.type]} · ${layer.items.length}`, text: String(layer.items.length) }),
+        h(
+          'div',
+          { class: 'layer-actions' },
+          h('button', { class: 'icon ghost', title: t('Subir capa'), 'aria-label': t('Subir capa'), testid: 'layer-up', onclick: stop(() => moveLayer(this.project, layer.id, 1) && this.commit()) }, icon('arrow-up', 14)),
+          h('button', { class: 'icon ghost', title: t('Bajar capa'), 'aria-label': t('Bajar capa'), testid: 'layer-down', onclick: stop(() => moveLayer(this.project, layer.id, -1) && this.commit()) }, icon('arrow-down', 14)),
+          h('button', {
+            class: 'icon ghost danger',
+            title: t('Eliminar capa'),
+            'aria-label': t('Eliminar capa'),
+            testid: 'layer-delete',
+            onclick: stop(() => {
+              if (layer.items.length && !confirm(t('¿Eliminar la capa «{0}» y sus {1} elementos?', layer.name, layer.items.length))) return;
+              removeLayer(this.project, layer.id);
+              if (this.editor.selectedId && !findItem(this.project, this.editor.selectedId)) this.editor.select(null);
+              if (this.activeLayerId === layer.id) this.activeLayerId = this.project.layers[this.project.layers.length - 1]?.id ?? null;
+              this.commit();
+              this.refreshProps();
+            }),
+          }, icon('trash', 14)),
+        ),
       );
+      // Opacity only for the active layer: one set of controls instead of one per layer.
       const opts = h(
         'div',
-        { class: 'layer-opts' },
+        { class: 'layer-opts', hidden: !active },
+        h('span', { class: 'muted small', text: t('Opacidad') }),
         opacity,
         opacityBox,
         h('span', { class: 'muted small pct', text: '%' }),
         h('button', {
-          class: `icon reset${layer.opacity === 1 ? ' is-default' : ''}`,
+          class: `icon ghost reset${layer.opacity === 1 ? ' is-default' : ''}`,
           title: t('Restablecer opacidad (100 %)'),
           testid: 'layer-opacity-reset',
           onclick: stop(() => {
@@ -1117,21 +1216,6 @@ export class App implements EditorHost {
             this.commit();
           }),
         }, icon('restore', 14)),
-        h('button', { class: 'icon', title: t('Subir capa'), testid: 'layer-up', onclick: stop(() => moveLayer(this.project, layer.id, 1) && this.commit()) }, icon('arrow-up', 14)),
-        h('button', { class: 'icon', title: t('Bajar capa'), testid: 'layer-down', onclick: stop(() => moveLayer(this.project, layer.id, -1) && this.commit()) }, icon('arrow-down', 14)),
-        h('button', {
-          class: 'icon danger',
-          title: t('Eliminar capa'),
-          testid: 'layer-delete',
-          onclick: stop(() => {
-            if (layer.items.length && !confirm(t('¿Eliminar la capa «{0}» y sus {1} elementos?', layer.name, layer.items.length))) return;
-            removeLayer(this.project, layer.id);
-            if (this.editor.selectedId && !findItem(this.project, this.editor.selectedId)) this.editor.select(null);
-            if (this.activeLayerId === layer.id) this.activeLayerId = this.project.layers[this.project.layers.length - 1]?.id ?? null;
-            this.commit();
-            this.refreshProps();
-          }),
-        }, icon('trash', 14)),
       );
       const items = h('ul', { class: 'items' });
       for (const item of [...layer.items].reverse()) {
@@ -1149,7 +1233,7 @@ export class App implements EditorHost {
       box.append(
         h(
           'div',
-          { class: `layer${layer.id === this.activeLayerId ? ' active' : ''}`, testid: 'layer', 'data-layer-id': layer.id, 'data-layer-type': layer.type },
+          { class: `layer${active ? ' active' : ''}${layer.visible ? '' : ' hidden-layer'}`, testid: 'layer', 'data-layer-id': layer.id, 'data-layer-type': layer.type },
           head,
           opts,
           layer.items.length ? items : null,
@@ -1164,12 +1248,23 @@ export class App implements EditorHost {
     const box = this.els.props;
     box.replaceChildren();
     const found = this.editor.selectedId ? findItem(this.project, this.editor.selectedId) : null;
+    this.refreshPropsPane();
     if (!found) {
-      box.append(h('p', { class: 'muted', text: t('Selecciona un elemento del mapa o de la lista de capas para editarlo. Usa las herramientas de la barra superior para crear nombres, rutas y regiones.') }));
+      box.append(
+        h(
+          'div',
+          { class: 'empty', testid: 'props-empty' },
+          icon('click', 28),
+          h('p', { class: 'empty-title', text: t('Nada seleccionado') }),
+          h('p', { class: 'muted', text: t('Haz clic en un nombre, una ruta o una región del mapa, o en la lista de capas, para editarlo.') }),
+          h('p', { class: 'muted', text: t('Para crear, elige Nombre, Ruta, Región o Varita en la barra superior.') }),
+        ),
+      );
       return;
     }
     const { item, layer } = found;
     const live = () => this.changed();
+    box.append(h('div', { class: 'props-title' }, icon(ITEM_ICONS[item.kind], 16), h('span', { text: KIND_NAMES[item.kind] }), h('button', { class: 'icon ghost', title: t('Deseleccionar'), 'aria-label': t('Deseleccionar'), testid: 'deselect', onclick: () => this.editor.select(null) }, icon('x', 16))));
     if (item.kind === 'label') box.append(this.labelForm(item, live));
     else if (item.kind === 'route') box.append(this.routeForm(item, live));
     else box.append(this.regionForm(item, live, /contin/i.test(layer.name)));
@@ -1187,9 +1282,17 @@ export class App implements EditorHost {
       this.commit();
     });
     box.append(
-      h('div', { class: 'row' }, h('span', { class: 'muted', text: t('Capa') }), move),
-      h('div', { class: 'row' }, h('button', { class: 'danger', testid: 'delete-item', onclick: () => this.editor.deleteSelected() }, ...withIcon('trash', t('Eliminar'))), h('button', { onclick: () => this.editor.select(null) }, t('Deseleccionar'))),
+      h('div', { class: 'field field-select' }, h('label', { text: t('Capa') }), move),
+      h('div', { class: 'row actions-row' }, h('button', { class: 'danger', testid: 'delete-item', onclick: () => this.editor.deleteSelected() }, ...withIcon('trash', t('Eliminar')))),
     );
+  }
+
+  /** The measuring section shows while measuring; the "nothing selected" note only when there is nothing else. */
+  private refreshPropsPane(): void {
+    const measuring = this.editor.tool === 'measure' || this.editor.measure.length > 0;
+    if (this.els.measureSection) this.els.measureSection.hidden = !measuring;
+    const empty = this.els.props?.querySelector<HTMLElement>('[data-testid="props-empty"]');
+    if (empty) empty.hidden = measuring;
   }
 
   /**
@@ -1417,10 +1520,7 @@ export class App implements EditorHost {
     box.replaceChildren();
     const info = this.editor.measureInfo();
     if (!info) {
-      box.append(
-        h('p', { class: 'muted', text: t('Activa la herramienta «Medir» (M) y haz clic en dos o más puntos del mapa o del globo.') }),
-        h('button', { testid: 'measure-start', onclick: () => this.editor.setTool('measure') }, ...withIcon('ruler-measure', t('Medir'))),
-      );
+      box.append(h('p', { class: 'muted', text: t('Haz clic en dos o más puntos del mapa o del globo para medir la distancia entre ellos.') }));
       return;
     }
     const unit = resolveUnit(this.project.settings);
@@ -1712,12 +1812,24 @@ function helpLines(): Node[] {
         [t('Supr'), t('Borrar elemento')],
         [t('Alt+clic'), t('Borrar un punto')],
         ['Ctrl+Z / Ctrl+Y', t('Deshacer / rehacer')],
+        ['Ctrl+S / Ctrl+O', t('Guardar / abrir proyecto')],
         [t('Rueda'), 'Zoom'],
       ];
+  const touch = touchFirst();
   return [
-    h('p', { text: t('Sube un mapa en proyección equirectangular (proporción 2:1) para que envuelva el planeta sin deformarse.') }),
-    ...lines.map(([k, t]) => h('div', {}, h('kbd', { text: k }), ` ${t}`)),
-    h('p', { class: 'credits', text: t('Hecho con three.js, gifenc y Tabler Icons, con licencia MIT.') }),
+    h('h3', { text: t('Primeros pasos') }),
+    h(
+      'ol',
+      { class: 'steps' },
+      h('li', { text: t('Sube un mapa en proyección equirectangular (proporción 2:1) para que envuelva el planeta sin deformarse. También puedes arrastrarlo a la ventana.') }),
+      h('li', { text: t('Elige una herramienta en la barra superior y haz clic en el mapa: nombres, rutas, regiones o la varita, que sigue los bordes del mapa.') }),
+      h('li', { text: t('Cambia entre el mapa plano y el globo con los botones de arriba a la izquierda del mapa.') }),
+      h('li', { text: t('Tu trabajo se guarda solo en este navegador. Usa Archivo → Guardar proyecto para tener una copia, y Exportar para descargar imágenes o un GIF.') }),
+    ),
+    h('p', { class: 'muted', text: t('Las capas de arriba se dibujan encima. Los elementos nuevos van a la capa activa si es del tipo adecuado.') }),
+    h('h3', { text: touch ? t('Gestos') : t('Atajos de teclado') }),
+    h('div', { class: 'shortcuts' }, ...lines.map(([k, t]) => h('div', {}, h('kbd', { text: k }), h('span', { text: t })))),
+    h('p', { class: 'credits muted', text: t('Hecho con three.js, gifenc y Tabler Icons, con licencia MIT.') }),
     h('details', { class: 'licenses', testid: 'third-party-licenses' }, h('summary', { text: t('Licencias de terceros') }), h('pre', { text: THIRD_PARTY_LICENSES })),
   ];
 }

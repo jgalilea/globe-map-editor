@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { appState, clickMap, drawPath, makePng, openApp } from './helpers';
+import { appState, clickMap, drawPath, makePng, menuAction, openApp, planetPanel } from './helpers';
 
 /** RGBA at (x, y) of a PNG data URL, decoded in the browser. */
 function pixelOf(page: Page, url: string, x: number, y: number): Promise<number[]> {
@@ -70,7 +70,7 @@ test('la imagen del globo se genera aunque se esté en vista plana', async ({ pa
   const url = await appState<string>(page, 'app.globePngDataUrl(256)');
   const centre = await pixelOf(page, url, 128, 128);
   expect(centre[0] + centre[1] + centre[2]).toBeGreaterThan(60); // planet, not the dark background
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-globe').click()]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), menuAction(page, 'export-globe')]);
   expect(dl.suggestedFilename()).toBe('mi-mundo-globo.png');
 });
 
@@ -94,7 +94,7 @@ test('el globo indica dónde está el norte y puede mostrar el eje', async ({ pa
   info = await appState<any>(page, 'app.globe.northInfo()');
   expect(Math.abs(info.dir.x)).toBeGreaterThan(0.99); // lying on its side
 
-  await page.locator('summary', { hasText: 'Globo' }).click();
+  await planetPanel(page, 'Globo');
   await expect(page.getByTestId('globe-north')).toBeChecked();
   await expect(page.getByTestId('globe-axis')).not.toBeChecked();
   await page.evaluate(() => (window as any).__app.globe.applySettings({ tilt: 0 }));
@@ -109,7 +109,7 @@ test('el globo indica dónde está el norte y puede mostrar el eje', async ({ pa
 
 test('el GIF generado se puede eliminar', async ({ page }) => {
   await openApp(page);
-  await page.locator('summary', { hasText: 'Animación GIF' }).click();
+  await planetPanel(page, 'Animación GIF');
   await page.getByTestId('gif-size').selectOption('256');
   await page.getByTestId('gif-speed-value').fill('180');
   await page.getByTestId('gif-speed-value').press('Enter');
@@ -161,6 +161,7 @@ test('la escala se puede personalizar', async ({ page }) => {
     return Array.from(c.getContext('2d')!.getImageData(16, c.height - 16, 1, 1).data);
   });
   const withBox = await corner();
+  await planetPanel(page);
   await page.getByTestId('scale-background').uncheck();
   expect(await appState<boolean>(page, 'app.project.settings.scaleBackground')).toBe(false);
   expect(await corner()).not.toEqual(withBox);
@@ -210,11 +211,18 @@ test('la varita crea una región que sigue los bordes de la imagen', async ({ pa
 test('los iconos son de Tabler (SVG), sin emojis', async ({ page }) => {
   await openApp(page);
   await page.getByTestId('tool-route').click();
-  await page.locator('summary', { hasText: 'Animación GIF' }).click();
+  await planetPanel(page, 'Animación GIF');
   const text = await page.locator('#app').innerText();
   expect(text).not.toMatch(/\p{Extended_Pictographic}/u);
-  for (const id of ['upload', 'random-planet', 'view-flat', 'view-globe', 'tool-select', 'tool-wand', 'undo', 'export-map', 'save-project', 'gif-create', 'fit-view']) {
+  for (const id of ['upload', 'view-flat', 'view-globe', 'tool-select', 'tool-wand', 'undo', 'gif-create', 'fit-view', 'help']) {
     await expect(page.getByTestId(id).locator('svg.ti')).toHaveCount(1);
+  }
+  // Menu actions have their icon too.
+  for (const [menu, ids] of [['file-menu', ['new-project', 'save-project', 'random-planet']], ['export-menu', ['export-map', 'export-gif']]] as const) {
+    await page.getByTestId(menu).click();
+    for (const id of ids) await expect(page.getByTestId(id).locator('svg.ti')).toHaveCount(1);
+    expect(await page.getByTestId(`${menu}-list`).innerText()).not.toMatch(/\p{Extended_Pictographic}/u);
+    await page.keyboard.press('Escape');
   }
   expect(await page.locator('svg.ti[data-icon="route"]').count()).toBeGreaterThan(0);
 });

@@ -66,3 +66,35 @@ export function pngSize(buf: Buffer): { w: number; h: number } {
   expect(buf.subarray(1, 4).toString()).toBe('PNG');
   return { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) };
 }
+
+/** Top-bar menus and the actions inside each one. */
+const MENU_OF: Record<string, string> = {
+  'new-project': 'file-menu',
+  'open-project': 'file-menu',
+  'save-project': 'file-menu',
+  'upload-image': 'file-menu',
+  'random-planet': 'file-menu',
+  'export-map': 'export-menu',
+  'export-globe': 'export-menu',
+  'export-gif': 'export-menu',
+};
+
+/** Opens the menu that holds an action and chooses it. */
+export async function menuAction(page: Page, id: string): Promise<void> {
+  await page.getByTestId(MENU_OF[id]).click();
+  await page.getByTestId(id).click();
+}
+
+/** Shows the right panel's Planet tab and, if given, opens one of its sections. */
+export async function planetPanel(page: Page, section?: 'Escala y unidades' | 'Globo' | 'Animación GIF'): Promise<void> {
+  await page.getByTestId('tab-planet').click();
+  if (!section) return;
+  const summary = page.locator('[data-pane="planet"] summary', { hasText: section });
+  if (!(await summary.evaluate((el) => (el.parentElement as HTMLDetailsElement).open))) await summary.click();
+}
+
+/** Chooses the interface language from the top-bar menu (the page reloads). */
+export async function chooseLanguage(page: Page, lang: 'es' | 'en'): Promise<void> {
+  await page.getByTestId('language').click();
+  await page.getByTestId(`lang-${lang}`).click();
+}
