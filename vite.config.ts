@@ -6,6 +6,13 @@ import { viteSingleFile } from 'vite-plugin-singlefile';
  * Emits a service worker that precaches every file of the build, so the app keeps working
  * offline after the first visit (and can be installed as an app).
  */
+/** Public URL of the deployed site, used for absolute links in share previews. */
+const SITE_URL = (process.env.SITE_URL ?? 'https://jgalilea.github.io/globe-map-editor/').replace(/\/?$/, '/');
+
+function siteUrl(): Plugin {
+  return { name: 'site-url', transformIndexHtml: (html) => html.replaceAll('%SITE_URL%', SITE_URL) };
+}
+
 function offlineServiceWorker(): Plugin {
   return {
     name: 'offline-service-worker',
@@ -13,7 +20,7 @@ function offlineServiceWorker(): Plugin {
     generateBundle(_options, bundle) {
       const files = Object.keys(bundle).filter((f) => !f.endsWith('.map'));
       const version = Date.now().toString(36);
-      const precache = ['./', ...files.map((f) => `./${f}`), './manifest.webmanifest', './icon.svg'];
+      const precache = ['./', ...files.map((f) => `./${f}`), './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
       const sw = `// Generado en el build. Precarga toda la app para uso sin conexión.
 const CACHE = 'globe-map-editor-${version}';
 const PRECACHE = ${JSON.stringify([...new Set(precache)])};
@@ -59,6 +66,7 @@ function standaloneHtml(): Plugin {
       const icon = readFileSync('public/icon.svg', 'utf8');
       return html
         .replace(/<link rel="manifest"[^>]*>\s*/, '')
+        .replace(/<link rel="apple-touch-icon"[^>]*>\s*/, '')
         .replace('href="./icon.svg"', `href="data:image/svg+xml,${encodeURIComponent(icon)}"`);
     },
   };
@@ -69,7 +77,7 @@ export default defineConfig(({ mode }) => {
   return {
     // Relative base so the build works from any GitHub Pages sub-path.
     base: './',
-    plugins: standalone ? [viteSingleFile(), standaloneHtml()] : [offlineServiceWorker()],
+    plugins: standalone ? [viteSingleFile(), standaloneHtml(), siteUrl()] : [offlineServiceWorker(), siteUrl()],
     // The standalone build is a single HTML file that also works opened from disk (file://).
     publicDir: standalone ? false : 'public',
     build: standalone

@@ -24,6 +24,8 @@ La app no usa ningún servidor ni recurso externo: todo se procesa en el navegad
 - **Web instalable (PWA)**: después de la primera visita, un service worker guarda la app y funciona sin conexión. En Chrome o Edge también puedes instalarla como aplicación (icono de instalar en la barra de direcciones).
 - **Un solo archivo**: `globe-map-editor-offline.html` (en la web publicada o en `dist/` tras `npm run build`) contiene toda la app en un único HTML. Descárgalo y ábrelo con doble clic, sin servidor ni internet.
 
+Al compartir el enlace (WhatsApp, Telegram, X, Discord…) se muestra una vista previa con imagen (`public/og-image.png`). Para regenerarla junto a los iconos tras cambios visuales: `npm run build && node scripts/generate-images.mjs`. Si publicas en otra URL, define `SITE_URL` al construir.
+
 ## Desarrollo
 
 ```bash

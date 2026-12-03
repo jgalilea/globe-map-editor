@@ -49,3 +49,21 @@ test('no carga nada de otros dominios', async ({ page }) => {
   await page.waitForTimeout(500);
   expect(external).toEqual([]);
 });
+
+test('tiene manifest PWA y vista previa para compartir', async ({ page, request }) => {
+  await page.goto('/');
+  const meta = (sel: string) => page.locator(sel).getAttribute('content');
+  expect(await meta('meta[property="og:title"]')).toContain('Globe Map Editor');
+  expect(await meta('meta[property="og:image"]')).toMatch(/^https:\/\/.+\/og-image\.png$/);
+  expect(await meta('meta[name="twitter:card"]')).toBe('summary_large_image');
+  const og = await request.get('/og-image.png');
+  expect(og.ok()).toBe(true);
+  const png = await og.body();
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
+
+  const manifest = await (await request.get('/manifest.webmanifest')).json();
+  expect(manifest.display).toBe('standalone');
+  for (const icon of manifest.icons) expect((await request.get('/' + icon.src)).ok()).toBe(true);
+  expect(manifest.icons.some((i: { sizes: string }) => i.sizes === '512x512')).toBe(true);
+  expect(manifest.icons.some((i: { purpose: string }) => i.purpose === 'maskable')).toBe(true);
+});
