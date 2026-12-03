@@ -323,8 +323,21 @@ function num(x: unknown, fallback: number): number {
   return typeof x === 'number' && Number.isFinite(x) ? x : fallback;
 }
 
-function str(x: unknown, fallback: string): string {
-  return typeof x === 'string' ? x : fallback;
+/** Limits for imported data, so a corrupt or hostile project file cannot freeze the page. */
+export const LIMITS = { text: 500, name: 200, short: 60, points: 5000, items: 5000, layers: 100 } as const;
+
+/** A finite number clamped to [min, max]. */
+function rng(x: unknown, fallback: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, num(x, fallback)));
+}
+
+/** u in [0, 1), untouched when it already is (no rounding noise). */
+function wrapUnit(u: number): number {
+  return u >= 0 && u < 1 ? u : ((u % 1) + 1) % 1;
+}
+
+function str(x: unknown, fallback: string, max: number = LIMITS.name): string {
+  return (typeof x === 'string' ? x : fallback).slice(0, max);
 }
 
 function bool(x: unknown, fallback: boolean): boolean {
@@ -338,9 +351,11 @@ function oneOf<T extends string>(x: unknown, values: readonly T[], fallback: T):
 function parsePoints(x: unknown): UV[] {
   if (!Array.isArray(x)) return [];
   return x
+    .slice(0, LIMITS.points)
     .filter(isObj)
     .map((p) => ({ u: num(p.u, NaN), v: num(p.v, NaN) }))
-    .filter((p) => Number.isFinite(p.u) && Number.isFinite(p.v));
+    .filter((p) => Number.isFinite(p.u) && Number.isFinite(p.v) && Math.abs(p.u) < 10)
+    .map((p) => ({ u: p.u, v: Math.min(1, Math.max(0, p.v)) }));
 }
 
 const DASHES = ['solid', 'dashed', 'dotted'] as const;
@@ -349,24 +364,24 @@ const MARKERS = ['none', 'dot', 'star', 'square', 'castle'] as const;
 
 function parseItem(raw: unknown): Item | null {
   if (!isObj(raw)) return null;
-  const id = str(raw.id, uid('item'));
+  const id = str(raw.id, uid('item'), LIMITS.short);
   if (raw.kind === 'label') {
     const d = newLabel(0, 0);
     return {
       ...d,
       id,
-      u: num(raw.u, 0.5),
-      v: num(raw.v, 0.5),
-      text: str(raw.text, d.text),
-      size: num(raw.size, d.size),
-      color: str(raw.color, d.color),
-      halo: str(raw.halo, d.halo),
-      font: str(raw.font, d.font),
+      u: wrapUnit(num(raw.u, 0.5)),
+      v: rng(raw.v, 0.5, 0, 1),
+      text: str(raw.text, d.text, LIMITS.text),
+      size: rng(raw.size, d.size, 4, 400),
+      color: str(raw.color, d.color, LIMITS.short),
+      halo: str(raw.halo, d.halo, LIMITS.short),
+      font: str(raw.font, d.font, LIMITS.short),
       bold: bool(raw.bold, d.bold),
       italic: bool(raw.italic, d.italic),
       uppercase: bool(raw.uppercase, d.uppercase),
-      spacing: num(raw.spacing, d.spacing),
-      rotation: num(raw.rotation, 0),
+      spacing: rng(raw.spacing, d.spacing, -20, 100),
+      rotation: rng(raw.rotation, 0, -360, 360),
       marker: oneOf(raw.marker, MARKERS, d.marker),
       preset: oneOf(raw.preset, PRESETS, 'city'),
     };
@@ -381,15 +396,15 @@ function parseItem(raw: unknown): Item | null {
       points,
       name: str(raw.name, d.name),
       smooth: bool(raw.smooth, d.smooth),
-      color: str(raw.color, d.color),
-      width: num(raw.width, d.width),
+      color: str(raw.color, d.color, LIMITS.short),
+      width: rng(raw.width, d.width, 0.5, 100),
       dash: oneOf(raw.dash, DASHES, d.dash),
       arrow: bool(raw.arrow, d.arrow),
       showName: bool(raw.showName, d.showName),
       showDistance: bool(raw.showDistance, d.showDistance),
       showDuration: bool(raw.showDuration, d.showDuration),
-      mode: str(raw.mode, d.mode),
-      kmPerDay: num(raw.kmPerDay, d.kmPerDay),
+      mode: str(raw.mode, d.mode, LIMITS.short),
+      kmPerDay: rng(raw.kmPerDay, d.kmPerDay, 0.001, 1e9),
     };
   }
   if (raw.kind === 'region') {
@@ -402,15 +417,15 @@ function parseItem(raw: unknown): Item | null {
       points,
       name: str(raw.name, d.name),
       smooth: bool(raw.smooth, d.smooth),
-      fill: str(raw.fill, d.fill),
+      fill: str(raw.fill, d.fill, LIMITS.short),
       fillOpacity: Math.min(1, Math.max(0, num(raw.fillOpacity, d.fillOpacity))),
-      stroke: str(raw.stroke, d.stroke),
-      strokeWidth: num(raw.strokeWidth, d.strokeWidth),
+      stroke: str(raw.stroke, d.stroke, LIMITS.short),
+      strokeWidth: rng(raw.strokeWidth, d.strokeWidth, 0, 100),
       dash: oneOf(raw.dash, DASHES, d.dash),
       showName: bool(raw.showName, d.showName),
       showArea: bool(raw.showArea, d.showArea),
-      labelSize: num(raw.labelSize, d.labelSize),
-      labelColor: str(raw.labelColor, d.labelColor),
+      labelSize: rng(raw.labelSize, d.labelSize, 4, 400),
+      labelColor: str(raw.labelColor, d.labelColor, LIMITS.short),
     };
   }
   return null;
@@ -422,17 +437,19 @@ export function parseProject(input: unknown): Project {
   if (!isObj(raw) || !Array.isArray(raw.layers)) throw new Error('El archivo no es un proyecto válido.');
   const s = isObj(raw.settings) ? raw.settings : {};
   const d = defaultSettings();
-  const layers: Layer[] = raw.layers.filter(isObj).map((l) => {
+  let budget: number = LIMITS.items;
+  const layers: Layer[] = raw.layers.slice(0, LIMITS.layers).filter(isObj).map((l) => {
     const type = oneOf(l.type, ['labels', 'routes', 'regions'] as const, 'labels');
     const kind = KIND_FOR_LAYER[type];
     return {
-      id: str(l.id, uid('layer')),
+      id: str(l.id, uid('layer'), LIMITS.short),
       name: str(l.name, LAYER_TYPE_NAMES[type]),
       type,
       visible: bool(l.visible, true),
       opacity: Math.min(1, Math.max(0, num(l.opacity, 1))),
       items: (Array.isArray(l.items) ? l.items : [])
-        .map(parseItem)
+        .slice(0, Math.max(0, budget))
+        .map((it) => (budget--, parseItem(it)))
         .filter((i): i is Item => i !== null && i.kind === kind),
     };
   });
@@ -441,15 +458,15 @@ export function parseProject(input: unknown): Project {
     name: str(raw.name, 'Mi mundo'),
     layers,
     settings: {
-      radiusKm: num(s.radiusKm, d.radiusKm) > 0 ? num(s.radiusKm, d.radiusKm) : d.radiusKm,
+      radiusKm: num(s.radiusKm, d.radiusKm) > 0 ? rng(s.radiusKm, d.radiusKm, 1, 1e9) : d.radiusKm,
       unit: oneOf(s.unit, ['km', 'mi', 'leguas', 'custom'] as const, d.unit),
-      customUnitName: str(s.customUnitName, d.customUnitName),
-      customUnitKm: num(s.customUnitKm, d.customUnitKm),
+      customUnitName: str(s.customUnitName, d.customUnitName, LIMITS.short),
+      customUnitKm: num(s.customUnitKm, d.customUnitKm) > 0 ? rng(s.customUnitKm, d.customUnitKm, 1e-6, 1e9) : d.customUnitKm,
       showScale: bool(s.showScale, d.showScale),
       scaleBackground: bool(s.scaleBackground, d.scaleBackground),
       scalePosition: oneOf(s.scalePosition, SCALE_POSITIONS, d.scalePosition),
       scaleSize: Math.min(4, Math.max(0.3, num(s.scaleSize, d.scaleSize))),
-      scaleColor: str(s.scaleColor, d.scaleColor),
+      scaleColor: str(s.scaleColor, d.scaleColor, LIMITS.short),
       scaleSegments: Math.round(Math.min(10, Math.max(1, num(s.scaleSegments, d.scaleSegments)))),
       scaleNote: bool(s.scaleNote, d.scaleNote),
     },
@@ -478,7 +495,8 @@ export function parseProjectFile(text: string): ProjectFile {
     throw new Error('El archivo no es JSON válido.');
   }
   if (!isObj(raw) || raw.app !== 'globe-map-editor') throw new Error('El archivo no es un proyecto de Globe Map Editor.');
-  const image = typeof raw.image === 'string' && raw.image.startsWith('data:image/') ? raw.image : null;
-  const seed = typeof raw.seed === 'number' ? raw.seed : null;
+  // Only embedded raster images: no remote URLs (privacy) and no SVG (scripts).
+  const image = typeof raw.image === 'string' && /^data:image\/(png|jpeg|webp|gif|bmp|avif);base64,/i.test(raw.image) ? raw.image : null;
+  const seed = typeof raw.seed === 'number' && Number.isFinite(raw.seed) ? Math.floor(raw.seed) : null;
   return { app: 'globe-map-editor', project: parseProject(raw.project), image, seed };
 }

@@ -36,7 +36,3 @@ export function saveState(key: string, value: unknown): Promise<unknown> {
 export function loadState<T>(key: string): Promise<T | undefined> {
   return run('readonly', (s) => s.get(key) as IDBRequest<T | undefined>);
 }
-
-export function clearState(key: string): Promise<unknown> {
-  return run('readwrite', (s) => s.delete(key));
-}

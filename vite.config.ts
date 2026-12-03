@@ -72,12 +72,39 @@ function standaloneHtml(): Plugin {
   };
 }
 
+/**
+ * Content-Security-Policy for the built page: everything comes from the app itself, the map
+ * images are data:/blob: URLs and nothing is sent anywhere. Not applied to the dev server
+ * (Vite's hot reload needs websockets and inline scripts).
+ */
+function contentSecurityPolicy(standalone: boolean): Plugin {
+  const policy = [
+    "default-src 'self'",
+    // The single-file build has its script inline.
+    standalone ? "script-src 'self' 'unsafe-inline'" : "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "connect-src 'self' data: blob:",
+    "worker-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'none'",
+  ].join('; ');
+  return {
+    name: 'content-security-policy',
+    apply: 'build',
+    transformIndexHtml: () => [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: policy }, injectTo: 'head-prepend' }],
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const standalone = mode === 'standalone';
   return {
     // Relative base so the build works from any GitHub Pages sub-path.
     base: './',
-    plugins: standalone ? [viteSingleFile(), standaloneHtml(), siteUrl()] : [offlineServiceWorker(), siteUrl()],
+    plugins: standalone
+      ? [viteSingleFile(), standaloneHtml(), siteUrl(), contentSecurityPolicy(true)]
+      : [offlineServiceWorker(), siteUrl(), contentSecurityPolicy(false)],
     // The standalone build is a single HTML file that also works opened from disk (file://).
     publicDir: standalone ? false : 'public',
     build: standalone

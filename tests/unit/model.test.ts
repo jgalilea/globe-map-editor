@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { LabelItem, RouteItem } from '../../src/model';
 import {
   addItem,
   createLayer,
@@ -162,5 +163,37 @@ describe('slugify', () => {
   it('builds safe file names', () => {
     expect(slugify('Reino de Ñandú: Año 3')).toBe('reino-de-nandu-ano-3');
     expect(slugify('***')).toBe('mapa');
+  });
+});
+
+describe('límites al importar', () => {
+  it('recorta textos, puntos y valores fuera de rango', () => {
+    const many = Array.from({ length: 20_000 }, (_, i) => ({ u: i / 20_000, v: 2 }));
+    const p = parseProject({
+      name: 'n'.repeat(5000),
+      layers: [
+        { type: 'labels', items: [{ kind: 'label', text: 't'.repeat(5000), size: -5, u: 3.25, v: -1 }] },
+        { type: 'routes', items: [{ kind: 'route', points: many, width: Infinity }] },
+      ],
+      settings: { radiusKm: 1e300 },
+    });
+    expect(p.name.length).toBe(200);
+    const label = p.layers[0].items[0] as LabelItem;
+    expect(label.text.length).toBe(500);
+    expect(label.size).toBe(4);
+    expect(label.u).toBeCloseTo(0.25);
+    expect(label.v).toBe(0);
+    const route = p.layers[1].items[0] as RouteItem;
+    expect(route.points.length).toBe(5000);
+    expect(route.points.every((q) => q.v === 1)).toBe(true);
+    expect(route.width).toBe(newRoute([]).width);
+    expect(p.settings.radiusKm).toBe(1e9);
+  });
+
+  it('solo acepta imágenes incrustadas en formatos de mapa de bits', () => {
+    const file = (image: string) => parseProjectFile(JSON.stringify({ app: 'globe-map-editor', image, seed: 1, project: { layers: [] } })).image;
+    expect(file('data:image/png;base64,AAAA')).toBe('data:image/png;base64,AAAA');
+    expect(file('data:image/svg+xml;base64,AAAA')).toBeNull();
+    expect(file('https://example.com/x.png')).toBeNull();
   });
 });

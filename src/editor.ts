@@ -1,7 +1,7 @@
 import type { UV, XY } from './geo';
 import { clampV, densify, distToSegment, pathLength, pointInPolygon, polygonArea, samplePath, unwrapNear, uvDistance, wrapU } from './geo';
 import type { Item, LabelPreset, Project } from './model';
-import { KIND_FOR_LAYER, addItem, findItem, findLayer, newLabel, newRegion, newRoute } from './model';
+import { addItem, findItem, findLayer, newLabel, newRegion, newRoute } from './model';
 import { REFERENCE_WIDTH, measureLabel } from './render';
 import { formatArea, formatDistance, resolveUnit } from './units';
 import type { MapView } from './views/types';
@@ -640,8 +640,3 @@ export class Editor {
   }
 }
 
-/** Layers whose type can hold items of the given tool. */
-export function layerAcceptsTool(layerType: keyof typeof KIND_FOR_LAYER, tool: Tool): boolean {
-  const kind = KIND_FOR_LAYER[layerType];
-  return (tool === 'label' && kind === 'label') || (tool === 'route' && kind === 'route') || (tool === 'region' && kind === 'region') || (tool === 'wand' && kind === 'region');
-}

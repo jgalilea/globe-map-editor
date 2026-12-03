@@ -216,6 +216,16 @@ export class GlobeView implements MapView {
     this.controls.rotateSpeed = 0.55;
     this.controls.minDistance = 1.25;
     this.controls.maxDistance = 9;
+    // Draw only when something changes (or the planet spins), not 60 times a second while idle.
+    this.controls.addEventListener('start', () => {
+      this.interacting = true;
+      this.requestRender();
+    });
+    this.controls.addEventListener('end', () => {
+      this.interacting = false;
+      this.requestRender();
+    });
+    this.controls.addEventListener('change', () => this.requestRender());
 
     new ResizeObserver(() => this.resize()).observe(container);
     this.resize();
@@ -228,6 +238,7 @@ export class GlobeView implements MapView {
   applySettings(partial: Partial<GlobeSettings>): void {
     Object.assign(this.settings, partial);
     this.globe.apply(this.settings);
+    this.requestRender();
   }
 
   private resize(): void {
@@ -243,6 +254,7 @@ export class GlobeView implements MapView {
     this.overlayCanvas.style.height = `${h}px`;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.requestRender();
   }
 
   resetView(): void {
@@ -250,29 +262,32 @@ export class GlobeView implements MapView {
     this.controls.target.set(0, 0, 0);
     this.globe.spinGroup.rotation.y = BASE_SPIN;
     this.controls.update();
+    this.requestRender();
   }
 
   setActive(active: boolean): void {
     this.active = active;
     if (active) {
       this.resize();
-      this.last = performance.now();
-      this.loop();
+      this.requestRender();
     } else if (this.frame) {
       cancelAnimationFrame(this.frame);
       this.frame = 0;
     }
   }
 
+  private interacting = false;
+
   private loop = (): void => {
+    this.frame = 0;
     if (!this.active) return;
-    this.frame = requestAnimationFrame(this.loop);
     const now = performance.now();
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     if (this.settings.autoRotate) this.globe.spinGroup.rotation.y += this.settings.spinSpeed * DEG * dt;
-    this.controls.update();
+    const moving = this.controls.update(); // true while damping is still easing the camera
     this.renderNow();
+    if (this.settings.autoRotate || moving || this.interacting) this.frame = requestAnimationFrame(this.loop);
   };
 
   renderNow(): void {
@@ -366,11 +381,14 @@ export class GlobeView implements MapView {
   }
 
   requestRender(): void {
-    if (this.active && !this.frame) this.loop();
+    if (!this.active || this.frame) return;
+    this.last = performance.now();
+    this.frame = requestAnimationFrame(this.loop);
   }
 
   textureChanged(): void {
     this.texture.needsUpdate = true;
+    this.requestRender();
   }
 
   setNavigationEnabled(enabled: boolean): void {

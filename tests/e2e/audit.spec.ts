@@ -1,0 +1,131 @@
+import { expect, test } from '@playwright/test';
+import { appState, clickMap, drawPath, makePng, openApp } from './helpers';
+
+test('los ajustes del globo hechos antes de abrirlo se respetan', async ({ page }) => {
+  await openApp(page);
+  await page.locator('summary', { hasText: 'Globo' }).click();
+  await page.getByTestId('globe-axis').check();
+  await page.getByTestId('globe-tilt-value').fill('40');
+  await page.getByTestId('globe-tilt-value').press('Enter');
+  await page.getByTestId('view-globe').click();
+  expect(await appState<any>(page, 'app.globe.settings')).toMatchObject({ showAxis: true, tilt: 40 });
+  // The form now edits the live globe.
+  await page.getByTestId('globe-axis').uncheck();
+  expect(await appState<boolean>(page, 'app.globe.settings.showAxis')).toBe(false);
+});
+
+test('los ajustes del globo sobreviven a una recarga en vista globo', async ({ page }) => {
+  await openApp(page);
+  await page.getByTestId('view-globe').click();
+  await page.locator('summary', { hasText: 'Globo' }).click();
+  await page.getByTestId('globe-axis').check();
+  await page.waitForTimeout(800);
+  await page.evaluate(() => (window as any).__app.saved);
+  await page.reload();
+  await page.waitForFunction(() => (window as any).__app?.isReady);
+  expect(await appState<string>(page, 'app.view')).toBe('globe');
+  expect(await appState<boolean>(page, 'app.globe.settings.showAxis')).toBe(true);
+});
+
+test('Intro termina la ruta aunque el foco esté en el botón de la herramienta', async ({ page }) => {
+  await openApp(page);
+  await page.getByTestId('tool-route').click(); // focus stays on the button
+  await clickMap(page, 0.3, 0.5);
+  await clickMap(page, 0.4, 0.5);
+  await page.getByTestId('tool-route').focus();
+  await page.keyboard.press('Enter');
+  expect(await appState<number>(page, 'app.project.layers[2].items.length')).toBe(1);
+  await expect(page.getByTestId('tool-select')).toHaveClass(/active/);
+});
+
+test('un proyecto malicioso o corrupto no bloquea la página', async ({ page }) => {
+  await openApp(page);
+  const huge = Array.from({ length: 50_000 }, (_, i) => ({ u: (i % 100) / 100, v: 0.5 }));
+  const file = {
+    app: 'globe-map-editor',
+    image: null,
+    seed: 3,
+    project: {
+      name: 'x'.repeat(100_000),
+      layers: [
+        { type: 'labels', items: [{ kind: 'label', u: 0.5, v: 0.5, text: 'y'.repeat(100_000), size: 1e9, spacing: 1e9 }] },
+        { type: 'routes', items: [{ kind: 'route', points: huge, width: 1e9 }] },
+      ],
+      settings: { radiusKm: 1e300 },
+    },
+  };
+  const t0 = Date.now();
+  await page.getByTestId('project-input').setInputFiles({ name: 'evil.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) });
+  await expect(page.getByTestId('toast').last()).toContainText('Proyecto cargado');
+  expect(Date.now() - t0).toBeLessThan(15_000);
+  const p = await appState<any>(page, 'app.project');
+  expect(p.name.length).toBeLessThanOrEqual(200);
+  expect(p.layers[0].items[0].text.length).toBeLessThanOrEqual(500);
+  expect(p.layers[0].items[0].size).toBeLessThanOrEqual(400);
+  expect(p.layers[1].items[0].points.length).toBeLessThanOrEqual(5000);
+  expect(p.layers[1].items[0].width).toBeLessThanOrEqual(100);
+  expect(p.settings.radiusKm).toBeLessThanOrEqual(1e9);
+});
+
+test('el globo no redibuja continuamente cuando está quieto', async ({ page }) => {
+  await openApp(page);
+  await page.getByTestId('view-globe').click();
+  await page.waitForTimeout(800); // let damping settle
+  const count = () => page.evaluate(() => (window as any).__app.globe.renderer.info.render.frame as number);
+  const a = await count();
+  await page.waitForTimeout(600);
+  const b = await count();
+  expect(b - a).toBeLessThanOrEqual(1);
+  // Auto-rotation does animate.
+  await page.evaluate(() => (window as any).__app.globe.applySettings({ autoRotate: true }));
+  const c = await count();
+  await page.waitForTimeout(400);
+  expect((await count()) - c).toBeGreaterThan(5);
+});
+
+test('rechaza imágenes demasiado grandes con un aviso', async ({ page }) => {
+  await openApp(page);
+  // Simulated: the limit check runs on the decoded size.
+  const msg = await page.evaluate(() => (window as any).__app.imageTooLarge(40000, 20000));
+  expect(msg).toContain('demasiado grande');
+  expect(await page.evaluate(() => (window as any).__app.imageTooLarge(8192, 4096))).toBeNull();
+});
+
+test('regenerar el GIF libera el anterior', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__revoked = 0;
+    const orig = URL.revokeObjectURL.bind(URL);
+    URL.revokeObjectURL = (u: string) => {
+      w.__revoked++;
+      orig(u);
+    };
+  });
+  await page.locator('summary', { hasText: 'Animación GIF' }).click();
+  await page.getByTestId('gif-size').selectOption('256');
+  await page.getByTestId('gif-speed-value').fill('180');
+  await page.getByTestId('gif-speed-value').press('Enter');
+  await page.getByTestId('gif-fps-value').fill('5');
+  await page.getByTestId('gif-fps-value').press('Enter');
+  await page.getByTestId('gif-create').click();
+  await expect(page.getByTestId('gif-preview')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('gif-create').click();
+  await expect(page.getByTestId('gif-preview')).toBeVisible({ timeout: 30_000 });
+  expect(await page.evaluate(() => (window as any).__revoked)).toBeGreaterThanOrEqual(1);
+});
+
+test('sin errores de la política de seguridad (CSP) al usar la app', async ({ page }) => {
+  const errors = await openApp(page);
+  const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
+  expect(csp).toContain("default-src 'self'");
+  expect(csp).toContain("object-src 'none'");
+  const png = await makePng(page, 400, 200);
+  await page.getByTestId('file-input').setInputFiles({ name: 'm.png', mimeType: 'image/png', buffer: png });
+  await drawPath(page, 'route', [[0.2, 0.5], [0.3, 0.45]]);
+  await page.getByTestId('view-globe').click();
+  await page.waitForTimeout(300);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-map').click()]);
+  expect(dl.suggestedFilename()).toMatch(/\.png$/);
+  expect(errors.filter((e) => /Content Security Policy|CSP/i.test(e))).toEqual([]);
+});

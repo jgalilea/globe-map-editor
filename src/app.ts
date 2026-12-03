@@ -40,6 +40,10 @@ import { icon, withIcon, type IconName } from './icons';
 import { loadState, saveState } from './storage';
 
 const MAX_WORKING_WIDTH = 4096;
+/** Limits for uploads, so a huge or malicious file cannot exhaust the browser's memory. */
+const MAX_IMAGE_SIDE = 16384;
+const MAX_IMAGE_PIXELS = 134_217_728; // 128 MP
+const MAX_FILE_BYTES = 200_000_000;
 const STATE_KEY = 'autosave';
 const DEFAULT_WAND: WandOptions = { tolerance: 50, detail: 3, fillHoles: true, maxPoints: 200 };
 const DEFAULT_GIF: GifOptions = { size: 400, fps: 20, speed: 30, tilt: 23.5, elevation: 15 };
@@ -452,6 +456,11 @@ export class App implements EditorHost {
     return new Promise((resolve, reject) => {
       const img = new Image();
       img.onload = () => {
+        const tooLarge = this.imageTooLarge(img.naturalWidth, img.naturalHeight);
+        if (tooLarge) {
+          reject(new Error(tooLarge));
+          return;
+        }
         this.baseImage = img;
         this.baseImageSize = { w: img.naturalWidth, h: img.naturalHeight };
         this.baseImageDataUrl = url.startsWith('data:') ? url : null;
@@ -475,7 +484,20 @@ export class App implements EditorHost {
     });
   }
 
+  /** Error message if an image is too big to handle safely in the browser, else null. */
+  imageTooLarge(w: number, h: number): string | null {
+    if (w * h > MAX_IMAGE_PIXELS || Math.max(w, h) > MAX_IMAGE_SIDE) {
+      return `La imagen es demasiado grande (${w}×${h}). El máximo es ${MAX_IMAGE_SIDE} px de lado y ${Math.round(MAX_IMAGE_PIXELS / 1e6)} megapíxeles; redúcela antes de subirla.`;
+    }
+    if (w < 2 || h < 2) return 'La imagen está vacía.';
+    return null;
+  }
+
   async loadImageFile(file: File): Promise<void> {
+    if (file.size > MAX_FILE_BYTES) {
+      this.toast(`El archivo pesa demasiado (${Math.round(file.size / 1e6)} MB, máximo ${MAX_FILE_BYTES / 1e6} MB).`, true);
+      return;
+    }
     if (!file.type.startsWith('image/')) {
       if (file.name.endsWith('.json')) return this.openProjectText(await file.text());
       this.toast('El archivo no es una imagen.', true);
@@ -497,9 +519,14 @@ export class App implements EditorHost {
   ensureGlobe(): GlobeView {
     if (!this.globe) {
       this.globe = new GlobeView(this.els.globeView, this.composite, (ctx, view) => this.editor.drawOverlay(ctx, view));
+      // Keep the settings chosen (or restored) before the globe existed.
+      if (this.pendingGlobe) this.globe.applySettings(this.pendingGlobe);
+      this.pendingGlobe = null;
       this.editor.attach(this.globe);
       this.resizeComposite();
       this.renderCompositeNow();
+      // Re-bind the "Globo" panel to the live settings.
+      this.refreshGlobeSettings();
     }
     return this.globe;
   }
@@ -830,7 +857,11 @@ export class App implements EditorHost {
         this.editor.escape();
         break;
       case 'Enter':
-        this.editor.finishDrawing();
+        // Also when a toolbar button has focus: don't let Enter "click" it as well.
+        if (this.editor.drawing.length) {
+          e.preventDefault();
+          this.editor.finishDrawing();
+        }
         break;
       case 'Delete':
       case 'Backspace':
@@ -1347,6 +1378,13 @@ export class App implements EditorHost {
     const progress = h('progress', { max: 1, value: 0, hidden: true, testid: 'gif-progress' });
     const result = h('div', { testid: 'gif-result' });
     let abort: AbortController | null = null;
+    let gifUrl: string | null = null;
+    const clearResult = () => {
+      if (gifUrl) URL.revokeObjectURL(gifUrl);
+      gifUrl = null;
+      this.lastGif = null;
+      result.replaceChildren();
+    };
     const go = h('button', { class: 'primary', testid: 'gif-create' }, ...withIcon('movie', 'Crear GIF'));
     go.addEventListener('click', async () => {
       if (abort) {
@@ -1356,7 +1394,7 @@ export class App implements EditorHost {
       abort = new AbortController();
       go.replaceChildren(...withIcon('x', 'Cancelar'));
       progress.hidden = false;
-      result.replaceChildren();
+      clearResult();
       try {
         const look = this.globe?.settings ?? this.pendingGlobe ?? defaultGlobe();
         const blob = await createGlobeGif(this.composite, look, { ...o, size: Number(o.size) }, (d, t) => {
@@ -1365,6 +1403,7 @@ export class App implements EditorHost {
         }, abort.signal);
         this.lastGif = blob;
         const url = URL.createObjectURL(blob);
+        gifUrl = url;
         result.append(
           h('img', { class: 'gif-preview', src: url, alt: 'Vista previa del GIF', testid: 'gif-preview' }),
           h(
@@ -1377,9 +1416,7 @@ export class App implements EditorHost {
               title: 'Eliminar el GIF generado',
               onclick: () => {
                 if (!confirm('¿Eliminar el GIF generado? Si no lo has descargado, tendrás que generarlo de nuevo.')) return;
-                URL.revokeObjectURL(url);
-                this.lastGif = null;
-                result.replaceChildren();
+                clearResult();
               },
             }, ...withIcon('trash', 'Eliminar')),
           ),
