@@ -605,3 +605,22 @@ button.reset {
 button.reset.is-default {
   visibility: hidden;
 }
+
+.viewport.loading .view {
+  visibility: hidden;
+}
+
+.loading-overlay {
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: 15px;
+  pointer-events: none;
+}
+
+.viewport.loading .loading-overlay {
+  display: flex;
+}

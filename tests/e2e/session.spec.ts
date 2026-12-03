@@ -20,7 +20,7 @@ test('al recargar se recupera el mapa subido y todas las ediciones', async ({ pa
   await page.evaluate(() => (window as any).__app.saved);
 
   await page.reload();
-  await page.waitForFunction(() => !!(window as any).__app);
+  await page.waitForFunction(() => (window as any).__app?.isReady);
   await expect(page.getByTestId('toast')).toContainText('recuperado');
   await expect(page.getByTestId('project-name')).toHaveValue('Reino');
   expect(await appState<string>(page, 'app.project.layers[3].items[0].text')).toBe('Puerto Niebla');
@@ -43,7 +43,7 @@ test('«Nuevo» empieza de cero y ya no se recupera lo anterior', async ({ page 
   await page.waitForTimeout(800);
   await page.evaluate(() => (window as any).__app.saved);
   await page.reload();
-  await page.waitForFunction(() => !!(window as any).__app);
+  await page.waitForFunction(() => (window as any).__app?.isReady);
   expect(await appState<number>(page, 'app.project.layers[2].items.length')).toBe(0);
 });
 
@@ -189,4 +189,38 @@ test('pide confirmación antes de abrir un proyecto sobre el trabajo actual', as
   expect(asked).toBe(true);
   expect(await chooser).toBeNull();
   expect(await appState<number>(page, 'app.project.layers[2].items.length')).toBe(1);
+});
+
+test('al recargar no aparece otro mapa antes del guardado', async ({ page }) => {
+  await openApp(page);
+  const png = await makePng(page, 800, 400);
+  await page.getByTestId('file-input').setInputFiles({ name: 'Reino.png', mimeType: 'image/png', buffer: png });
+  await expect(page.getByTestId('toast').first()).toContainText('800×400');
+  await page.waitForTimeout(800);
+  await page.evaluate(() => (window as any).__app.saved);
+
+  // From the very start of the reloaded page, note what the map shows when it first appears.
+  await page.addInitScript(() => {
+    const w = window as any;
+    w.__firstShown = null;
+    new MutationObserver((_, obs) => {
+      const vp = document.querySelector('[data-testid="viewport"]');
+      if (vp && !vp.classList.contains('loading')) {
+        w.__firstShown = { uploaded: w.__app?.baseImageDataUrl != null, seed: w.__app?.seed ?? null };
+        obs.disconnect();
+      }
+    }).observe(document, { subtree: true, attributes: true, attributeFilter: ['class'], childList: true });
+  });
+  await page.reload();
+  await page.waitForFunction(() => (window as any).__app?.isReady);
+  const first = await page.evaluate(() => (window as any).__firstShown);
+  expect(first).toEqual({ uploaded: true, seed: null });
+  await expect(page.getByTestId('loading')).toBeHidden();
+});
+
+test('sin nada guardado, arranca con el planeta generado', async ({ page }) => {
+  await openApp(page);
+  expect(await appState<number>(page, 'app.seed')).toBe(7);
+  await expect(page.getByTestId('loading')).toBeHidden();
+  await expect(page.getByTestId('flat-view')).toBeVisible();
 });

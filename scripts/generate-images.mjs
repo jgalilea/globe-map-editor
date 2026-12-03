@@ -11,7 +11,7 @@ try {
   // 1. A decorated planet rendered by the app itself.
   const page = await browser.newPage({ viewport: { width: 1000, height: 1000 }, deviceScaleFactor: 1 });
   await page.goto('http://localhost:4792/');
-  await page.waitForFunction(() => !!window.__app);
+  await page.waitForFunction(() => window.__app?.isReady);
   const globePng = await page.evaluate(async () => {
     const app = window.__app;
     const e = app.editor;

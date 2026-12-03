@@ -103,8 +103,33 @@ export class App implements EditorHost {
     this.activeLayerId = this.project.layers[this.project.layers.length - 1].id;
     this.history = new History(this.snapshot());
     this.buildLayout();
-    this.generatePlanet(7);
     this.refreshAll();
+  }
+
+  /** False until the saved session (or the default planet) is on screen. */
+  isReady = false;
+
+  /**
+   * Shows the last saved map, or a generated planet when there is none. Until then the
+   * viewport only shows "Cargando…", so no other map flashes on screen while reloading.
+   */
+  async init(): Promise<boolean> {
+    let restored = false;
+    try {
+      restored = await this.restoreAutosave();
+    } catch {
+      restored = false;
+    }
+    if (!restored) {
+      this.generatePlanet(7, false);
+      this.renderCompositeNow();
+      this.refreshAll();
+    }
+    this.isReady = true;
+    this.els.viewport.classList.remove('loading');
+    this.flat.requestRender();
+    if (restored) this.toast('Se ha recuperado tu último mapa.');
+    return restored;
   }
 
   // ---------------------------------------------------------------- host API
@@ -638,7 +663,8 @@ export class App implements EditorHost {
     this.els.status = h('div', { class: 'statusbar', testid: 'status' }, '—');
     const viewport = h(
       'section',
-      { class: 'viewport', testid: 'viewport' },
+      { class: 'viewport loading', testid: 'viewport' },
+      h('div', { class: 'loading-overlay', testid: 'loading' }, 'Cargando…'),
       flatView,
       globeView,
       this.els.hint,

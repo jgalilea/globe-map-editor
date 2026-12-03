@@ -13,7 +13,7 @@ test('funciona sin conexión tras la primera visita (service worker)', async ({ 
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
   await context.setOffline(true);
   await page.reload();
-  await page.waitForFunction(() => !!(window as any).__app);
+  await page.waitForFunction(() => (window as any).__app?.isReady);
   await expect(page.getByTestId('layer')).toHaveCount(4);
   await drawPath(page, 'route', [[0.5, 0.5], [0.75, 0.5]]);
   await expect(page.getByTestId('item-info')).toContainText('Distancia');
@@ -27,7 +27,7 @@ test('la versión de un solo archivo funciona abierta desde disco (file://)', as
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   await page.goto(pathToFileURL(resolve('dist/globe-map-editor-offline.html')).href);
-  await page.waitForFunction(() => !!(window as any).__app);
+  await page.waitForFunction(() => (window as any).__app?.isReady);
   await expect(page.getByTestId('layer')).toHaveCount(4);
   await page.getByTestId('tool-label').click();
   const box = (await page.getByTestId('flat-view').boundingBox())!;

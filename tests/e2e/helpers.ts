@@ -8,7 +8,7 @@ export async function openApp(page: Page): Promise<string[]> {
   });
   await page.goto('/');
   await expect(page.getByTestId('flat-canvas')).toBeVisible();
-  await page.waitForFunction(() => !!(window as any).__app);
+  await page.waitForFunction(() => (window as any).__app?.isReady);
   return errors;
 }
 
