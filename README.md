@@ -104,6 +104,10 @@ By default there are four layers: Names, Routes, Regions and Continents. You can
 - **Duplicate** (Ctrl+D) puts a copy next to the original. **Copy** (Ctrl+C), **cut** (Ctrl+X) and **paste** (Ctrl+V): with the pointer over the map the copies go there, keeping their shape; otherwise next to the originals.
 - On touch screens, the **Select several** button in the properties makes each tap add or remove an item, and dragging on an empty spot draws the rectangle. Duplicate and Copy are buttons there too, and Paste appears when nothing is selected.
 
+### Grid of meridians and parallels
+
+In **Planet → Grid**, turn on lines of longitude and latitude every 5°, 10°, 15°, 20°, 30° or 45°, with their degrees written along the equator and the prime meridian. The equator and the prime meridian are drawn a little thicker. Choose the colour and opacity. The grid is part of the map: it shows on the flat map and the globe, and in the PNG and GIF exports.
+
 ### Scale and measuring
 
 Scale and units are in the **Planet** tab. **Planet radius**:

@@ -15,6 +15,7 @@ import {
   createLayer,
   createProject,
   defaultSettings,
+  GRID_STEPS,
   newLabel,
   newRegion,
   findItem,
@@ -855,6 +856,7 @@ export class App implements EditorHost {
     this.els.measure = h('div', { testid: 'measure' });
     this.els.measureSection = h('section', { class: 'section', testid: 'measure-section' }, h('h3', { text: t('Medir distancias') }), this.els.measure);
     this.els.scale = h('div', { testid: 'scale' });
+    this.els.grid = h('div', { testid: 'grid-settings' });
     this.els.globeSettings = h('div', { testid: 'globe-settings' });
     this.els.gif = h('div', { testid: 'gif' });
     this.els.gifPanel = panel(t('Animación GIF'), false, this.els.gif);
@@ -866,6 +868,7 @@ export class App implements EditorHost {
       'div',
       { class: 'tab-pane', role: 'tabpanel', 'data-pane': 'planet', hidden: true },
       panel(t('Escala y unidades'), true, this.els.scale),
+      panel(t('Cuadrícula'), false, this.els.grid),
       panel(t('Globo'), false, this.els.globeSettings),
       this.els.gifPanel,
     );
@@ -1150,6 +1153,7 @@ export class App implements EditorHost {
     this.refreshProps();
     this.refreshMeasure();
     this.refreshScale();
+    this.refreshGrid();
     this.refreshGlobeSettings();
     this.refreshGif();
     this.redrawOverlay();
@@ -1833,6 +1837,38 @@ export class App implements EditorHost {
       presets,
       info,
       h('p', { class: 'muted small', text: t('Las distancias se miden sobre la esfera siguiendo el trazado dibujado. También puedes calibrar la escala midiendo una distancia conocida.') }),
+    );
+  }
+
+  /** Meridians and parallels over the map (in the flat map, the globe and the exports). */
+  refreshGrid(): void {
+    const box = this.els.grid;
+    box.replaceChildren();
+    const s = this.project.settings;
+    const fields: FieldDef<typeof s>[] = [{ key: 'grid', label: t('Mostrar meridianos y paralelos'), type: 'checkbox', testid: 'grid' }];
+    if (s.grid) {
+      fields.push(
+        { key: 'gridStep', label: t('Cada'), type: 'select', options: GRID_STEPS.map((d) => [String(d), `${d}°`]), testid: 'grid-step' },
+        { key: 'gridLabels', label: t('Grados'), type: 'checkbox', testid: 'grid-labels', title: t('Los grados de cada línea, junto al ecuador y al meridiano 0') },
+        { key: 'gridColor', label: t('Color'), type: 'color', testid: 'grid-color' },
+        { key: 'gridOpacity', label: t('Opacidad'), type: 'range', min: 0.05, max: 1, step: 0.05, testid: 'grid-opacity' },
+      );
+    }
+    box.append(
+      buildForm(
+        s,
+        fields,
+        (key, value) => {
+          if (key === 'gridStep') s.gridStep = Number(value);
+          this.changed();
+        },
+        (key) => {
+          if (key === 'gridStep') s.gridStep = Number(s.gridStep);
+          this.commit();
+          if (key === 'grid') this.refreshGrid();
+        },
+        { defaults: defaultSettings, id: 'grid' },
+      ),
     );
   }
 

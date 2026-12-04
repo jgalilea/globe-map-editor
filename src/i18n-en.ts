@@ -444,4 +444,12 @@ export const EN: Record<string, string> = {
   'Mayús+clic / Mayús+arrastrar': 'Shift+click / Shift+drag',
   'Seleccionar todo': 'Select all',
   'Copiar / cortar / pegar': 'Copy / cut / paste',
+  'Cuadrícula': 'Grid',
+  'Mostrar meridianos y paralelos': 'Show meridians and parallels',
+  'Cada': 'Every',
+  'Grados': 'Degrees',
+  'Los grados de cada línea, junto al ecuador y al meridiano 0': "Each line's degrees, along the equator and the prime meridian",
+  'N': 'N',
+  'S': 'S',
+  'E': 'E',
 };

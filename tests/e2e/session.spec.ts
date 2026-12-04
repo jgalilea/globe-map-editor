@@ -258,3 +258,26 @@ test('sin nada guardado, arranca con el planeta generado', async ({ page }) => {
   await expect(page.getByTestId('loading')).toBeHidden();
   await expect(page.getByTestId('flat-view')).toBeVisible();
 });
+
+test('la cuadrícula de meridianos y paralelos se dibuja en el mapa y se guarda', async ({ page }) => {
+  await openApp(page);
+  await planetPanel(page);
+  await page.locator('[data-pane="planet"] summary', { hasText: 'Cuadrícula' }).click();
+  // On the prime meridian (u 0.5) at 37.5°S, away from the degree labels.
+  const at = () => compositePixel(page, 0.5, (90 + 37.5) / 180);
+  const before = await at();
+  await page.getByTestId('grid').check();
+  await expect.poll(at).not.toEqual(before);
+  const lined = await at();
+  // White lines: brighter than the map underneath.
+  expect(lined[0] + lined[1] + lined[2]).toBeGreaterThan(before[0] + before[1] + before[2]);
+  await page.getByTestId('grid-step').selectOption('45');
+  expect(await appState<number>(page, 'app.project.settings.gridStep')).toBe(45);
+  // Saved with the project.
+  await page.waitForTimeout(800);
+  await page.evaluate(() => (window as any).__app.saved);
+  await page.reload();
+  await page.waitForFunction(() => (window as any).__app?.isReady);
+  expect(await appState<boolean>(page, 'app.project.settings.grid')).toBe(true);
+  expect(await appState<number>(page, 'app.project.settings.gridStep')).toBe(45);
+});

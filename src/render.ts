@@ -34,6 +34,7 @@ export function renderComposite(ctx: Ctx, opts: RenderOptions): void {
     ctx.fillRect(0, 0, W, H);
   }
   const s = W / REFERENCE_WIDTH;
+  if (opts.project.settings.grid) drawGraticule(ctx, W, H, opts.project.settings, s);
   for (const layer of opts.project.layers) {
     if (!layer.visible || layer.opacity <= 0) continue;
     ctx.save();
@@ -51,6 +52,84 @@ export function renderComposite(ctx: Ctx, opts: RenderOptions): void {
   }
   if (opts.includeScale && opts.project.settings.showScale) drawScaleBar(ctx, W, H, opts.project, W, s);
   ctx.restore();
+}
+
+/** Longitudes and latitudes of the grid lines, in degrees. */
+export function graticuleLines(step: number): { lons: number[]; lats: number[] } {
+  const lons: number[] = [];
+  const lats: number[] = [];
+  for (let lon = -180; lon <= 180 + 1e-9; lon += step) lons.push(lon);
+  for (let lat = -90 + step; lat < 90 - 1e-9; lat += step) lats.push(lat);
+  // Steps that don't divide 90 (e.g. 20°) still get the equator.
+  if (!lats.some((l) => Math.abs(l) < 1e-9)) lats.push(0);
+  return { lons, lats: lats.sort((a, b) => a - b) };
+}
+
+/** Text of a grid line's degrees: 30°N, 45°W, 0°… */
+export function degreeLabel(value: number, axis: 'lat' | 'lon'): string {
+  const v = Math.round(value * 100) / 100;
+  if (v === 0 || (axis === 'lon' && Math.abs(v) === 180)) return `${Math.abs(v)}°`;
+  const dir = axis === 'lat' ? (v > 0 ? t('N') : t('S')) : v > 0 ? t('E') : t('O');
+  return `${Math.abs(v)}°${dir}`;
+}
+
+/** Meridians and parallels (the equator and prime meridian a little thicker), with their degrees. */
+function drawGraticule(ctx: Ctx, W: number, H: number, st: Project['settings'], s: number): void {
+  const { lons, lats } = graticuleLines(st.gridStep);
+  const x = (lon: number) => ((lon + 180) / 360) * W;
+  const y = (lat: number) => ((90 - lat) / 180) * H;
+  const width = Math.max(1, 1.3 * s);
+  ctx.save();
+  ctx.globalAlpha = st.gridOpacity;
+  ctx.strokeStyle = st.gridColor;
+  for (const lon of lons) {
+    ctx.lineWidth = lon === 0 ? width * 2 : width;
+    ctx.beginPath();
+    ctx.moveTo(x(lon), 0);
+    ctx.lineTo(x(lon), H);
+    ctx.stroke();
+  }
+  for (const lat of lats) {
+    ctx.lineWidth = lat === 0 ? width * 2 : width;
+    ctx.beginPath();
+    ctx.moveTo(0, y(lat));
+    ctx.lineTo(W, y(lat));
+    ctx.stroke();
+  }
+  if (st.gridLabels) {
+    const size = 13 * s;
+    ctx.font = `${size}px system-ui, sans-serif`;
+    const halo = contrastOf(st.gridColor);
+    ctx.globalAlpha = Math.min(1, st.gridOpacity + 0.35);
+    // Meridians along the equator, parallels along the prime meridian (not at the crossing twice).
+    for (const lon of lons) {
+      if (lon === -180) continue;
+      ctx.save();
+      ctx.translate(x(lon) + size * 0.4, y(0) - size * 0.75);
+      haloLeft(ctx, degreeLabel(lon, 'lon'), size, st.gridColor, halo);
+      ctx.restore();
+    }
+    for (const lat of lats) {
+      if (lat === 0) continue;
+      ctx.save();
+      ctx.translate(x(0) + size * 0.4, y(lat) - size * 0.75);
+      haloLeft(ctx, degreeLabel(lat, 'lat'), size, st.gridColor, halo);
+      ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+
+/** Text starting at (0,0), with a halo. */
+function haloLeft(ctx: Ctx, text: string, size: number, color: string, halo: string): void {
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = halo;
+  ctx.lineWidth = Math.max(2, size * 0.22);
+  ctx.strokeText(text, 0, 0);
+  ctx.fillStyle = color;
+  ctx.fillText(text, 0, 0);
 }
 
 /** Horizontal copies (in map widths) needed so an item crossing the antimeridian shows on both sides. */

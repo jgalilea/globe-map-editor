@@ -174,7 +174,17 @@ export interface Settings {
   scaleSegments: number;
   /** "Escala en el ecuador" caption. */
   scaleNote: boolean;
+  /** Meridians and parallels drawn over the map image. */
+  grid: boolean;
+  /** Degrees between grid lines. */
+  gridStep: number;
+  gridColor: string;
+  gridOpacity: number;
+  /** Degrees written along the equator and the prime meridian. */
+  gridLabels: boolean;
 }
+
+export const GRID_STEPS = [5, 10, 15, 20, 30, 45] as const;
 
 export const SCALE_POSITIONS = ['bottom-left', 'bottom-right', 'top-left', 'top-right'] as const;
 
@@ -216,6 +226,11 @@ export function defaultSettings(): Settings {
     scaleColor: '#222222',
     scaleSegments: 4,
     scaleNote: true,
+    grid: false,
+    gridStep: 15,
+    gridColor: '#ffffff',
+    gridOpacity: 0.45,
+    gridLabels: true,
   };
 }
 
@@ -588,6 +603,11 @@ export function parseProject(input: unknown): Project {
       scaleColor: str(s.scaleColor, d.scaleColor, LIMITS.short),
       scaleSegments: Math.round(Math.min(10, Math.max(1, num(s.scaleSegments, d.scaleSegments)))),
       scaleNote: bool(s.scaleNote, d.scaleNote),
+      grid: bool(s.grid, d.grid),
+      gridStep: (GRID_STEPS as readonly number[]).includes(Number(s.gridStep)) ? Number(s.gridStep) : d.gridStep,
+      gridColor: str(s.gridColor, d.gridColor, LIMITS.short),
+      gridOpacity: Math.min(1, Math.max(0.05, num(s.gridOpacity, d.gridOpacity))),
+      gridLabels: bool(s.gridLabels, d.gridLabels),
     },
   };
 }
