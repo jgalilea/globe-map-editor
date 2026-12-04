@@ -1405,6 +1405,55 @@ button.floating:hover:not(:disabled) {
   overflow-y: auto;
 }
 
+.version-form {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0 14px;
+}
+
+.version-form input {
+  flex: 1;
+  min-width: 0;
+}
+
+.version-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.version {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.version-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.version-main .version-title {
+  width: 100%;
+  padding: 2px 4px;
+  margin-left: -4px;
+  font-weight: 600;
+  background: transparent;
+  border-color: transparent;
+}
+
+.version-main .version-title:hover,
+.version-main .version-title:focus {
+  border-color: var(--border-strong);
+  background: var(--field);
+}
+
 .dialog-body h3 {
   font-size: 13px;
   margin: 16px 0 8px;

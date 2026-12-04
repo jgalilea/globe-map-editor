@@ -74,6 +74,7 @@ const MENU_OF: Record<string, string> = {
   'save-project': 'file-menu',
   'upload-image': 'file-menu',
   'random-planet': 'file-menu',
+  versions: 'file-menu',
   'export-map': 'export-menu',
   'export-svg': 'export-menu',
   'export-area': 'export-menu',

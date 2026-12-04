@@ -1,7 +1,7 @@
 import threeLicense from '../node_modules/three/LICENSE?raw';
 import gifencLicense from '../node_modules/gifenc/LICENSE.md?raw';
 import tablerLicense from '../node_modules/@tabler/icons/LICENSE?raw';
-import { LANGS, getLang, setLang, t, translateDefault, type Lang } from './i18n';
+import { LANGS, getLang, langTag, setLang, t, translateDefault, type Lang } from './i18n';
 import { Editor, itemsBounds, type EditorHost, type Tool } from './editor';
 import type { UV, XY } from './geo';
 import { pathLength, polygonArea, uvToLatLon } from './geo';
@@ -53,6 +53,7 @@ import { THEMES, getTheme, onThemeChange, setTheme, type Theme } from './theme';
 import { BASIC_FONTS, GOOGLE_FONT_GROUPS, cleanFamily, googleFamily, googleFontValue, loadGoogleFont } from './fonts';
 import { MARKER_GROUPS, markerSvg } from './map-icons';
 import { loadState, saveState } from './storage';
+import { deleteVersion, listVersions, loadVersion, renameVersion, saveVersion, type VersionInfo } from './versions';
 
 const MAX_WORKING_WIDTH = 4096;
 /** Limits for uploads, so a huge or malicious file cannot exhaust the browser's memory. */
@@ -924,6 +925,7 @@ export class App implements EditorHost {
       { label: t('Nuevo mapa'), icon: 'file-plus', testid: 'new-project', title: t('Empezar un mapa nuevo'), onSelect: () => void this.newProject() },
       { label: t('Abrir proyecto…'), icon: 'folder-open', hint: 'Ctrl+O', testid: 'open-project', title: t('Abrir proyecto (.json)'), onSelect: () => this.openProjectDialog() },
       { label: t('Guardar proyecto'), icon: 'device-floppy', hint: 'Ctrl+S', testid: 'save-project', title: t('Guardar proyecto (.json)'), onSelect: () => this.saveProject() },
+      { label: t('Versiones guardadas…'), icon: 'history', testid: 'versions', title: t('Guardar una copia con nombre del mapa en este navegador, o volver a una'), onSelect: () => void this.openVersions() },
       null,
       { label: t('Subir imagen del mapa…'), icon: 'upload', testid: 'upload-image', title: t('Subir un mapa equirectangular (proporción 2:1)'), onSelect: upload },
       { label: t('Planeta aleatorio'), icon: 'dice-5', testid: 'random-planet', title: t('Generar un planeta aleatorio'), onSelect: () => this.randomPlanet() },
@@ -1075,7 +1077,7 @@ export class App implements EditorHost {
     this.els.main = main;
     // Back to the wide layout: no drawers.
     this.compactQuery.addEventListener('change', () => this.openDrawer(null));
-    this.root.append(topbar, main, this.buildHelpDialog());
+    this.root.append(topbar, main, this.buildHelpDialog(), this.buildVersionsDialog());
     this.showTab('props');
 
     this.flat = new FlatView(flatView, () => this.composite, () => this.project, (ctx, view) => this.editor.drawOverlay(ctx, view));
@@ -1128,6 +1130,119 @@ export class App implements EditorHost {
   }
 
   private openProjectDialog: () => void = () => undefined;
+
+  // ---------------------------------------------------------------- saved versions
+
+  private buildVersionsDialog(): HTMLElement {
+    const dialog = h('dialog', { class: 'help-dialog versions-dialog', testid: 'versions-dialog', 'aria-label': t('Versiones guardadas') });
+    const close = h('button', { class: 'icon', testid: 'versions-close', title: t('Cerrar'), 'aria-label': t('Cerrar'), onclick: () => dialog.close() }, icon('x', 18));
+    const name = h('input', { type: 'text', testid: 'version-name', maxlength: 120, placeholder: t('Nombre, p. ej. «antes de rehacer el sur»'), spellcheck: false });
+    const save = h('button', { class: 'primary', testid: 'version-save' }, ...withIcon('device-floppy', t('Guardar versión')));
+    const form = h('form', { class: 'version-form' }, name, save);
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      void this.saveNamedVersion(name.value);
+      name.value = '';
+    });
+    this.els.versionList = h('div', { class: 'version-list', testid: 'version-list' });
+    dialog.append(
+      h('div', { class: 'dialog-head' }, h('h2', {}, icon('history', 20), t('Versiones guardadas')), close),
+      h(
+        'div',
+        { class: 'dialog-body' },
+        h('p', { class: 'muted small', text: t('Copias del mapa guardadas en este navegador. Volver a una no borra nada: lo que tienes ahora se guarda antes como otra versión.') }),
+        form,
+        this.els.versionList,
+      ),
+    );
+    dialog.addEventListener('click', (e) => {
+      if (e.target === dialog) dialog.close();
+    });
+    this.els.versionsDialog = dialog;
+    return dialog;
+  }
+
+  async openVersions(): Promise<void> {
+    (this.els.versionsDialog as HTMLDialogElement).showModal();
+    // Ready to type a name (not on the close button). On touch screens no keyboard pops up.
+    if (!touchFirst()) (this.els.versionsDialog.querySelector('[data-testid="version-name"]') as HTMLInputElement).focus();
+    await this.refreshVersions();
+  }
+
+  private async refreshVersions(): Promise<void> {
+    const box = this.els.versionList;
+    let list: VersionInfo[];
+    try {
+      list = await listVersions();
+    } catch (err) {
+      box.replaceChildren(h('p', { class: 'muted small', text: t('No se pueden leer las versiones guardadas ({0}).', (err as Error).message) }));
+      return;
+    }
+    if (!list.length) {
+      box.replaceChildren(h('p', { class: 'muted small', testid: 'versions-empty', text: t('Aún no hay versiones guardadas.') }));
+      return;
+    }
+    const fmt = new Intl.DateTimeFormat(langTag(), { dateStyle: 'medium', timeStyle: 'short' });
+    box.replaceChildren(
+      ...list.map((v) => {
+        const name = h('input', { type: 'text', value: v.name, class: 'version-title', testid: 'version-title', 'aria-label': t('Nombre de la versión'), maxlength: 120, spellcheck: false });
+        name.addEventListener('change', () => {
+          const n = name.value.trim();
+          if (!n) name.value = v.name;
+          else void renameVersion(v.id, n).then(() => (v.name = n));
+        });
+        const restore = h('button', { testid: 'version-restore', title: t('Volver a esta versión'), onclick: () => void this.restoreVersion(v) }, ...withIcon('arrow-back-up', t('Volver')));
+        const remove = h('button', { class: 'icon', testid: 'version-delete', title: t('Borrar versión'), 'aria-label': t('Borrar versión'), onclick: () => void this.deleteNamedVersion(v) }, icon('trash', 16));
+        return h(
+          'div',
+          { class: 'version', testid: 'version' },
+          h('div', { class: 'version-main' }, name, h('span', { class: 'muted small', text: `${fmt.format(v.savedAt)} · ${v.items === 1 ? t('1 elemento') : t('{0} elementos', v.items)}` })),
+          restore,
+          remove,
+        );
+      }),
+    );
+  }
+
+  private versionData() {
+    return { project: this.snapshot(), image: this.baseImageDataUrl, seed: this.seed };
+  }
+
+  private totalItems(): number {
+    return this.project.layers.reduce((n, l) => n + l.items.length, 0);
+  }
+
+  async saveNamedVersion(name: string): Promise<void> {
+    const fmt = new Intl.DateTimeFormat(langTag(), { dateStyle: 'medium', timeStyle: 'short' });
+    const n = name.trim() || fmt.format(Date.now());
+    try {
+      await saveVersion(n, this.versionData(), this.totalItems());
+      this.toast(t('Versión «{0}» guardada.', n));
+    } catch (err) {
+      this.toast(t('No se pudo guardar la versión ({0}).', (err as Error).message), true);
+    }
+    await this.refreshVersions();
+  }
+
+  async restoreVersion(v: VersionInfo): Promise<void> {
+    try {
+      const data = await loadVersion(v);
+      // What is on screen now is kept, so going back is never a loss.
+      await saveVersion(t('Antes de volver a «{0}»', v.name), this.versionData(), this.totalItems());
+      await this.applyProjectFile({ app: 'globe-map-editor', project: parseProject(data.project), image: data.image, seed: data.seed });
+      this.scheduleSave(true);
+      this.toast(t('Has vuelto a «{0}». Lo anterior está en las versiones guardadas.', v.name));
+    } catch (err) {
+      this.toast(t('No se pudo abrir la versión ({0}).', (err as Error).message), true);
+    }
+    await this.refreshVersions();
+  }
+
+  async deleteNamedVersion(v: VersionInfo): Promise<void> {
+    if (!confirm(t('¿Borrar la versión «{0}»? No se puede deshacer.', v.name))) return;
+    await deleteVersion(v.id);
+    await this.refreshVersions();
+  }
 
   private buildHelpDialog(): HTMLElement {
     const dialog = h('dialog', { class: 'help-dialog', testid: 'help-dialog', 'aria-label': t('Ayuda') });

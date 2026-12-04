@@ -147,6 +147,10 @@ The uploaded map and all edits are saved in the browser (IndexedDB) and come bac
 
 Actions that cannot be undone ask for confirmation: replacing your map, opening another project, starting a new one and deleting the GIF. Everything else can be undone with Ctrl+Z.
 
+### Saved versions
+
+**File → Saved versions…** keeps named copies of the map in the browser (“before redoing the south”), each with its names, routes, regions, settings and map image. Going back to one is safe: what you have at that moment is saved first as another version, so you can return to it. Versions can be renamed and deleted. A map image shared by several versions is stored only once. Like the autosave, versions stay in this browser only; use **File → Save project** to keep a file or move the map to another device.
+
 ### Animated GIF
 
 **Export → Animated GIF…** opens its settings in the **Planet** tab. Create a GIF of the planet spinning, then download it, or delete it and make another. You can set the size, the speed (also in reverse), the frames per second, the axial tilt and the camera angle. Each GIF makes exactly one turn and loops seamlessly.

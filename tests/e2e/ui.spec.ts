@@ -8,7 +8,7 @@ test('los menús Archivo y Exportar se abren, se recorren con el teclado y se ci
   await file.click();
   await expect(list).toBeVisible();
   await expect(file).toHaveAttribute('aria-expanded', 'true');
-  await expect(list.getByRole('menuitem')).toHaveText(['Nuevo mapa', /Abrir proyecto/, /Guardar proyecto/, /Subir imagen del mapa/, 'Planeta aleatorio']);
+  await expect(list.getByRole('menuitem')).toHaveText(['Nuevo mapa', /Abrir proyecto/, /Guardar proyecto/, /Versiones guardadas/, /Subir imagen del mapa/, 'Planeta aleatorio']);
   // Esc closes it, even with the focus still on the button.
   await page.keyboard.press('Escape');
   await expect(list).toHaveCount(0);
