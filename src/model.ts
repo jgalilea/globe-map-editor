@@ -151,6 +151,8 @@ export interface Layer {
   name: string;
   type: LayerType;
   visible: boolean;
+  /** Its items can't be picked or moved on the map (still from the layer list). */
+  locked: boolean;
   opacity: number;
   items: Item[];
 }
@@ -218,7 +220,7 @@ export function defaultSettings(): Settings {
 }
 
 export function createLayer(type: LayerType, name?: string): Layer {
-  return { id: uid('layer'), name: name ?? LAYER_TYPE_NAMES[type], type, visible: true, opacity: 1, items: [] };
+  return { id: uid('layer'), name: name ?? LAYER_TYPE_NAMES[type], type, visible: true, locked: false, opacity: 1, items: [] };
 }
 
 /** A new project with the default layer stack (bottom → top). */
@@ -443,6 +445,30 @@ function parsePoints(x: unknown): UV[] {
 const DASHES = ['solid', 'dashed', 'dotted'] as const;
 const PRESETS = ['continent', 'region', 'city', 'capital', 'sea'] as const;
 
+/**
+ * Copies of items with new ids, moved by (du, dv), for duplicate and paste. Anything that is
+ * not a valid item (e.g. pasted from elsewhere) is dropped.
+ */
+export function cloneItems(items: unknown[], du = 0, dv = 0): Item[] {
+  return items
+    .map(parseItem)
+    .filter((i): i is Item => i !== null)
+    .map((i) => {
+      i.id = uid('item');
+      if (i.kind === 'label') {
+        i.u = wrapUnit(i.u + du);
+        i.v = Math.min(1, Math.max(0, i.v + dv));
+      } else {
+        const room = dv > 0 ? 1 - Math.max(...i.points.map((p) => p.v)) : Math.min(...i.points.map((p) => p.v));
+        const move = Math.sign(dv) * Math.min(Math.abs(dv), Math.max(0, room));
+        i.points = i.points.map((p) => ({ u: p.u + du, v: p.v + move }));
+        const shift = Math.floor(i.points[0].u);
+        if (shift) for (const p of i.points) p.u -= shift;
+      }
+      return i;
+    });
+}
+
 function parseItem(raw: unknown): Item | null {
   if (!isObj(raw)) return null;
   const id = str(raw.id, uid('item'), LIMITS.short);
@@ -538,6 +564,7 @@ export function parseProject(input: unknown): Project {
       name: str(l.name, LAYER_TYPE_NAMES[type]),
       type,
       visible: bool(l.visible, true),
+      locked: bool(l.locked, false),
       opacity: Math.min(1, Math.max(0, num(l.opacity, 1))),
       items: (Array.isArray(l.items) ? l.items : [])
         .slice(0, Math.max(0, budget))

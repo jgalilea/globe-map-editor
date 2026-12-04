@@ -2,7 +2,7 @@ import { t } from './i18n';
 import type { UV, XY } from './geo';
 import { clampV, densify, distToSegment, pathLength, pointInPolygon, polygonArea, polygonCentroid, samplePath, unwrapNear, uvDistance, wrapU } from './geo';
 import type { Item, LabelPreset, Project, RegionItem } from './model';
-import { addItem, findItem, findLayer, newLabel, newRegion, newRoute } from './model';
+import { addItem, cloneItems, findItem, findLayer, newLabel, newRegion, newRoute, targetLayerFor } from './model';
 import { REFERENCE_WIDTH, measureLabel, measureRegionLabel, regionLabelAt } from './render';
 import { formatArea, formatDistance, resolveUnit } from './units';
 import type { MapView } from './views/types';
@@ -31,15 +31,32 @@ export interface EditorHost {
 type Handle = { kind: 'vertex' | 'mid' | 'label'; index: number; at: XY };
 
 interface Drag {
-  /** `name`: a region's name, moved on its own (`original` holds where it was). */
-  kind: 'vertex' | 'mid' | 'label' | 'move' | 'name';
+  /**
+   * `name`: a region's name, moved on its own (`original` holds where it was). `group`: several
+   * selected items moved together (`group` holds where each was). `box`: a selection rectangle.
+   */
+  kind: 'vertex' | 'mid' | 'label' | 'move' | 'name' | 'group' | 'box';
   itemId: string;
   index: number;
   startUV: UV;
   original: UV[];
   inserted: boolean;
   moved: boolean;
+  group?: Array<{ id: string; original: UV[] }>;
+  /** Screen corners of the selection rectangle. */
+  box?: { x0: number; y0: number; x1: number; y1: number };
 }
+
+/** What Ctrl+C keeps: plain copies of the items and the layer each came from. */
+export interface Clipboard {
+  items: Item[];
+  layers: string[];
+  /** How many times it was pasted without a pointer on the map (each paste moves a bit more). */
+  pasted: number;
+}
+
+/** Duplicates and pastes without a place to go are moved this much (map units) from the original. */
+const COPY_OFFSET = 0.015;
 
 const HANDLE_R = 7;
 const CLICK_SLOP = 5;
@@ -52,7 +69,13 @@ const LONG_PRESS_MS = 600;
 
 export class Editor {
   tool: Tool = 'select';
+  /** The selected item whose properties and points are shown. */
   selectedId: string | null = null;
+  /** Other selected items (Shift+click, selection rectangle). */
+  private extraIds: string[] = [];
+  /** On touch, taps add to the selection instead of replacing it (there is no Shift). */
+  additive = false;
+  clipboard: Clipboard | null = null;
   drawing: UV[] = [];
   measure: UV[] = [];
   labelPreset: LabelPreset = 'city';
@@ -138,6 +161,7 @@ export class Editor {
 
   select(id: string | null): void {
     this.selectedId = id;
+    this.extraIds = [];
     if (id) {
       const found = findItem(this.project, id);
       if (found) this.host.activeLayerId = found.layer.id;
@@ -150,14 +174,109 @@ export class Editor {
     return this.selectedId ? findItem(this.project, this.selectedId)?.item ?? null : null;
   }
 
+  /** Every selected item that still exists, the main one first. */
+  get selectedIds(): string[] {
+    const ids = this.selectedId ? [this.selectedId, ...this.extraIds] : [];
+    return ids.filter((id, i) => ids.indexOf(id) === i && findItem(this.project, id));
+  }
+
+  get selectedItems(): Item[] {
+    return this.selectedIds.map((id) => findItem(this.project, id)!.item);
+  }
+
+  /** Selects several items; the first is the main one. */
+  selectMany(ids: string[]): void {
+    const [first, ...rest] = ids;
+    this.select(first ?? null);
+    this.extraIds = rest;
+    this.host.selectionChanged();
+    this.host.redrawOverlay();
+  }
+
+  /** Adds an item to the selection, or takes it out if it was in. */
+  toggleSelect(id: string): void {
+    const ids = this.selectedIds;
+    this.selectMany(ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id]);
+  }
+
+  /** Everything that can be picked on the map: visible, unlocked layers. */
+  selectAll(): void {
+    this.selectMany(this.project.layers.filter((l) => l.visible && !l.locked).flatMap((l) => l.items.map((i) => i.id)));
+  }
+
+  /** True when the item's layer is locked: it isn't moved or edited on the map. */
+  isLocked(id: string): boolean {
+    return !!findItem(this.project, id)?.layer.locked;
+  }
+
+  // ------------------------------------------------------ copy and paste
+
+  /** Keeps a copy of the selection for `paste`. Returns how many items were copied. */
+  copySelection(): number {
+    const found = this.selectedIds.map((id) => findItem(this.project, id)!);
+    if (!found.length) return 0;
+    this.clipboard = { items: found.map((f) => structuredClone(f.item)), layers: found.map((f) => f.layer.id), pasted: 0 };
+    return found.length;
+  }
+
+  /** Copies the selection and deletes it. */
+  cutSelection(): number {
+    const n = this.copySelection();
+    if (n) this.deleteSelected();
+    return n;
+  }
+
+  /**
+   * Adds copies of the clipboard. With the pointer on the map they go there (the group keeps
+   * its shape); otherwise a little down and to the right of the originals.
+   */
+  paste(clip: Clipboard | null = this.clipboard): number {
+    if (!clip?.items.length) return 0;
+    const at = this.hover?.uv ?? null;
+    let du: number;
+    let dv: number;
+    if (at) {
+      const c = groupCentre(clip.items);
+      const p = unwrapNear(c, at);
+      du = p.u - c.u;
+      dv = p.v - c.v;
+    } else {
+      clip.pasted++;
+      du = dv = COPY_OFFSET * clip.pasted;
+    }
+    return this.addCopies(clip.items, clip.layers, du, dv);
+  }
+
+  /** Copies of the selected items, next to them, in the same layers. */
+  duplicateSelection(): number {
+    const found = this.selectedIds.map((id) => findItem(this.project, id)!);
+    return this.addCopies(found.map((f) => f.item), found.map((f) => f.layer.id), COPY_OFFSET, COPY_OFFSET);
+  }
+
+  private addCopies(items: Item[], layers: string[], du: number, dv: number): number {
+    const copies = cloneItems(structuredClone(items), du, dv);
+    if (!copies.length) return 0;
+    copies.forEach((item, i) => {
+      // Same layer as the original when it is still there and not locked; else the active one.
+      const original = findLayer(this.project, layers[i] ?? '');
+      const layer = original && !original.locked ? original : targetLayerFor(this.project, item.kind, this.host.activeLayerId);
+      layer.items.push(item);
+    });
+    this.host.commit();
+    this.selectMany(copies.map((c) => c.id));
+    return copies.length;
+  }
+
   /** Esc: cancel drawing, then clear measure, then deselect. */
   escape(): void {
     if (this.drawing.length) this.drawing = [];
     else if (this.measure.length) {
       this.measure = [];
       this.host.measureChanged();
-    } else if (this.selectedId) this.select(null);
-    else this.setTool('select');
+    } else if (this.selectedId) {
+      this.additive = false;
+      this.select(null);
+    } else this.setTool('select');
     this.host.redrawOverlay();
   }
 
@@ -281,11 +400,14 @@ export class Editor {
   }
 
   deleteSelected(): boolean {
-    if (!this.selectedId) return false;
-    const found = findItem(this.project, this.selectedId);
-    if (!found) return false;
-    found.layer.items.splice(found.index, 1);
+    const ids = this.selectedIds;
+    if (!ids.length) return false;
+    for (const id of ids) {
+      const found = findItem(this.project, id)!;
+      found.layer.items.splice(found.index, 1);
+    }
     this.selectedId = null;
+    this.extraIds = [];
     this.host.commit();
     this.host.selectionChanged();
     return true;
@@ -355,8 +477,14 @@ export class Editor {
     return out;
   }
 
-  private hitHandle(view: MapView, pos: XY): Handle | null {
+  /** The one selected item whose points can be dragged: not with several selected, nor locked. */
+  private get editable(): Item | null {
     const item = this.selected;
+    return item && this.extraIds.length === 0 && !this.isLocked(item.id) ? item : null;
+  }
+
+  private hitHandle(view: MapView, pos: XY): Handle | null {
+    const item = this.editable;
     if (!item) return null;
     // The nearest handle wins, so close vertices never hide the mid-point between them; on a
     // tie the vertex (listed last).
@@ -381,7 +509,7 @@ export class Editor {
     const layers = this.project.layers;
     for (let li = layers.length - 1; li >= 0; li--) {
       const layer = layers[li];
-      if (!layer.visible) continue;
+      if (!layer.visible || layer.locked) continue;
       for (let ii = layer.items.length - 1; ii >= 0; ii--) {
         const item = layer.items[ii];
         if (this.eachCopy(view, () => this.hitsItem(view, item, pos, uv))) return item;
@@ -466,7 +594,31 @@ export class Editor {
     if (this.tool !== 'select') return;
     const uv = view.screenToUV(pos.x, pos.y);
     const handle = this.hitHandle(view, pos);
-    const item = this.selected;
+    const item = this.editable;
+    // Several selected: dragging any of them moves them all.
+    const ids = this.selectedIds;
+    if (ids.length > 1 && uv && !e.shiftKey) {
+      const hit = ids.find((id) => {
+        const it = findItem(this.project, id)!;
+        return !it.layer.locked && this.eachCopy(view, () => this.hitsItem(view, it.item, pos, uv));
+      });
+      if (hit) {
+        this.startDrag(view, e, { kind: 'group', itemId: hit, index: 0, startUV: uv });
+        return;
+      }
+    }
+    // Shift (or the touch "add" mode) on an empty spot: a selection rectangle.
+    if ((e.shiftKey || this.additive) && !this.hitItem(view, pos, uv)) {
+      this.drag = { kind: 'box', itemId: '', index: 0, startUV: uv ?? { u: 0, v: 0 }, original: [], inserted: false, moved: false, box: { x0: pos.x, y0: pos.y, x1: pos.x, y1: pos.y } };
+      view.setNavigationEnabled(false);
+      try {
+        view.element.setPointerCapture(e.pointerId);
+      } catch {
+        /* synthetic events */
+      }
+      return;
+    }
+    if (e.shiftKey) return;
     if (handle && item) {
       if (e.altKey && handle.kind === 'vertex') {
         this.removeVertex(item.id, handle.index);
@@ -502,9 +654,18 @@ export class Editor {
   private startDrag(view: MapView, e: PointerEvent, d: Pick<Drag, 'kind' | 'itemId' | 'index' | 'startUV'>): void {
     const item = findItem(this.project, d.itemId)?.item;
     if (!item) return;
+    const group =
+      d.kind === 'group'
+        ? this.selectedIds
+            .filter((id) => !this.isLocked(id))
+            .map((id) => {
+              const it = findItem(this.project, id)!.item;
+              return { id, original: it.kind === 'label' ? [{ u: it.u, v: it.v }] : it.points.map((p) => ({ ...p })) };
+            })
+        : undefined;
     const original =
       item.kind === 'label' ? [{ u: item.u, v: item.v }] : d.kind === 'name' && item.kind === 'region' ? [regionLabelAt(item)] : item.points.map((p) => ({ ...p }));
-    this.drag = { ...d, original, inserted: false, moved: false };
+    this.drag = { ...d, original, inserted: false, moved: false, group };
     view.setNavigationEnabled(false);
     try {
       view.element.setPointerCapture(e.pointerId);
@@ -518,6 +679,33 @@ export class Editor {
     this.hover = { view, uv, x: pos.x, y: pos.y };
     this.host.cursorMoved(uv);
     const d = this.drag;
+    if (d?.box) {
+      d.box.x1 = pos.x;
+      d.box.y1 = pos.y;
+      d.moved = true;
+      this.host.redrawOverlay();
+      return;
+    }
+    if (d?.group && uv) {
+      if (!d.moved && this.coarse && this.down && Math.hypot(pos.x - this.down.x, pos.y - this.down.y) < TOUCH_CLICK_SLOP) return;
+      d.moved = true;
+      const p = unwrapNear(d.startUV, uv);
+      const du = p.u - d.startUV.u;
+      const dv = p.v - d.startUV.v;
+      for (const g of d.group) {
+        const it = findItem(this.project, g.id)?.item;
+        if (!it) continue;
+        if (it.kind === 'label') {
+          it.u = wrapU(g.original[0].u + du);
+          it.v = clampV(g.original[0].v + dv);
+        } else {
+          it.points = g.original.map((o) => ({ u: o.u + du, v: clampV(o.v + dv) }));
+          this.normalisePoints(it.points);
+        }
+      }
+      this.host.changed();
+      return;
+    }
     if (d && uv) {
       const found = findItem(this.project, d.itemId);
       if (!found) return;
@@ -575,7 +763,32 @@ export class Editor {
     view.setNavigationEnabled(true);
     const d = this.drag;
     this.drag = null;
+    if (d?.box) {
+      if (d.moved) this.selectInBox(view, d.box);
+      this.host.redrawOverlay();
+      return;
+    }
     if (d?.moved) this.host.commit();
+  }
+
+  /** Adds to the selection every pickable item with a point (or a label) inside the rectangle. */
+  private selectInBox(view: MapView, b: { x0: number; y0: number; x1: number; y1: number }): void {
+    const x0 = Math.min(b.x0, b.x1);
+    const x1 = Math.max(b.x0, b.x1);
+    const y0 = Math.min(b.y0, b.y1);
+    const y1 = Math.max(b.y0, b.y1);
+    const inside = (p: XY | null) => !!p && p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1;
+    const hits: string[] = [];
+    for (const layer of this.project.layers) {
+      if (!layer.visible || layer.locked) continue;
+      for (const item of layer.items) {
+        const pts = item.kind === 'label' ? [{ u: item.u, v: item.v }] : densify(item.points, 0.01);
+        const ref = item.kind === 'label' ? undefined : item.points[0].u;
+        if (this.eachCopy(view, () => pts.some((p) => inside(this.scr(view, p, ref))))) hits.push(item.id);
+      }
+    }
+    const ids = this.selectedIds;
+    this.selectMany([...ids, ...hits.filter((id) => !ids.includes(id))]);
   }
 
   private onUp(view: MapView, pos: XY, e: PointerEvent): void {
@@ -588,22 +801,26 @@ export class Editor {
     }
     const down = this.down;
     this.down = null;
+    const boxTap = this.drag?.box && !this.drag.moved;
     if (this.drag) {
       this.endDrag(view);
-      return;
+      if (!boxTap) return;
     }
     view.setNavigationEnabled(true);
     if (!down || down.view !== view || e.button !== 0) return;
     if (Math.hypot(pos.x - down.x, pos.y - down.y) > (this.coarse ? TOUCH_CLICK_SLOP : CLICK_SLOP)) return;
     const uv = view.screenToUV(pos.x, pos.y);
-    this.click(view, pos, uv);
+    this.click(view, pos, uv, e.shiftKey);
   }
 
-  /** A click (no drag) at a screen position. Public for tests. */
-  click(view: MapView, pos: XY, uv: UV | null): void {
+  /** A click (no drag) at a screen position. Shift adds to the selection. Public for tests. */
+  click(view: MapView, pos: XY, uv: UV | null, shift = false): void {
     switch (this.tool) {
       case 'select': {
-        this.select(this.hitItem(view, pos, uv)?.id ?? null);
+        const hit = this.hitItem(view, pos, uv)?.id ?? null;
+        if (shift || this.additive) {
+          if (hit) this.toggleSelect(hit);
+        } else this.select(hit);
         break;
       }
       case 'label':
@@ -640,15 +857,29 @@ export class Editor {
   // --------------------------------------------------------------- overlay
 
   drawOverlay(ctx: CanvasRenderingContext2D, view: MapView): void {
-    const item = this.selected;
+    const items = this.selectedItems;
+    const handles = !!this.editable;
     const saved = this.copy;
     for (const c of view.copies()) {
       this.copy = c;
-      if (item) this.drawSelection(ctx, view, item);
+      for (const item of items) this.drawSelection(ctx, view, item, handles);
       if (this.drawing.length) this.drawInProgress(ctx, view, this.drawing, this.tool === 'region', '#00e0ff');
       if (this.measure.length) this.drawInProgress(ctx, view, this.measure, false, '#ffd400');
     }
     this.copy = saved;
+    const b = this.drag?.box;
+    if (b) {
+      ctx.save();
+      ctx.strokeStyle = '#00e0ff';
+      ctx.fillStyle = 'rgba(0,224,255,0.12)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 3]);
+      const x = Math.min(b.x0, b.x1);
+      const y = Math.min(b.y0, b.y1);
+      ctx.fillRect(x, y, Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0));
+      ctx.strokeRect(x, y, Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0));
+      ctx.restore();
+    }
   }
 
   private strokeScreen(ctx: CanvasRenderingContext2D, scr: Array<XY | null>): void {
@@ -666,7 +897,7 @@ export class Editor {
     ctx.stroke();
   }
 
-  private drawSelection(ctx: CanvasRenderingContext2D, view: MapView, item: Item): void {
+  private drawSelection(ctx: CanvasRenderingContext2D, view: MapView, item: Item, handles: boolean): void {
     ctx.save();
     ctx.strokeStyle = '#00e0ff';
     ctx.lineWidth = 1.5;
@@ -691,10 +922,14 @@ export class Editor {
       ctx.setLineDash([5, 4]);
       this.strokeScreen(ctx, this.screenPath(view, samples, item.points[0].u));
       // The name can be dragged: a box like a label's shows it.
-      const box = item.kind === 'region' ? this.regionNameBox(view, item) : null;
+      const box = item.kind === 'region' && handles ? this.regionNameBox(view, item) : null;
       if (box) ctx.strokeRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
     }
     ctx.setLineDash([]);
+    if (!handles) {
+      ctx.restore();
+      return;
+    }
     // Many vertices (e.g. from the magic wand): smaller handles, to keep it readable. The
     // mid-points stay: dragging one is how a new point is added.
     const dense = item.kind !== 'label' && item.points.length > 40;
@@ -777,3 +1012,11 @@ export class Editor {
   }
 }
 
+/** Middle of the box around some items (for pasting them where the pointer is). */
+function groupCentre(items: Item[]): UV {
+  const pts = items.flatMap((i) => (i.kind === 'label' ? [{ u: i.u, v: i.v }] : i.points));
+  const ref = pts[0];
+  const us = pts.map((p) => unwrapNear(ref, p).u);
+  const vs = pts.map((p) => p.v);
+  return { u: (Math.min(...us) + Math.max(...us)) / 2, v: (Math.min(...vs) + Math.max(...vs)) / 2 };
+}

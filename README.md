@@ -20,7 +20,7 @@
 Worldbuilders usually draw maps flat, but planets are round. Globe Map Editor wraps your map image around a sphere and lets you annotate it on both the flat map and the globe at once.
 
 - **See your world as a planet.** Upload an equirectangular map and spin it as a lit 3D globe with atmosphere and stars. No map? Generate a random planet.
-- **Annotate in layers.** Add names, routes and regions in layers you can show, hide, fade, reorder and rename, as in an image editor.
+- **Annotate in layers.** Add names, routes and regions in layers you can show, hide, fade, lock, reorder and rename, as in an image editor. Select several items at once, duplicate them, copy and paste.
 - **Real distances on a sphere.** Routes show their length and how long the journey takes on foot, on horseback, under sail or on a dragon. Regions show their area, and the scale follows the planet radius you choose.
 - **Trace borders automatically.** The magic wand turns a continent, sea or coloured country in your image into an editable region that follows its outline.
 - **Your maps stay on your device.** Everything runs in the browser, your work is saved automatically and the app works offline. It can even be a single HTML file.
@@ -95,6 +95,15 @@ Click inside an area of the image (a continent, a sea, a coloured country…) to
 
 By default there are four layers: Names, Routes, Regions and Continents. You can add more with **+ Layer**, and hide, fade, rename, reorder or delete them. Click a layer to make it active: new items go into it, and its opacity shows. The move and delete buttons appear when you point at a layer. Items can be moved from one layer to another.
 
+**Lock** a layer (the padlock next to its opacity) so its items can't be picked or moved on the map by mistake, for example the continents while you draw the regions inside them. A locked layer shows a padlock; its items can still be chosen in the layer list to change their properties.
+
+### Selecting several, copy and paste
+
+- **Shift+click** adds an item to the selection or takes it out; **Shift+drag** on an empty spot selects everything inside a rectangle; **Ctrl+A** selects every item you can pick. In the layer list, Shift or Ctrl+click adds too.
+- With several selected, drag any of them to move them all, give them **one colour**, move them to another layer (if they are the same kind), or delete them together.
+- **Duplicate** (Ctrl+D) puts a copy next to the original. **Copy** (Ctrl+C), **cut** (Ctrl+X) and **paste** (Ctrl+V): with the pointer over the map the copies go there, keeping their shape; otherwise next to the originals.
+- On touch screens, the **Select several** button in the properties makes each tap add or remove an item, and dragging on an empty spot draws the rectangle. Duplicate and Copy are buttons there too, and Paste appears when nothing is selected.
+
 ### Scale and measuring
 
 Scale and units are in the **Planet** tab. **Planet radius**:
@@ -167,7 +176,11 @@ Pinch to zoom and drag to move the map. Touch and hold a point to delete it. Con
 | M | Measure |
 | Enter | Finish the route or region |
 | Esc | Cancel or deselect |
-| Delete / Backspace | Delete the selected item |
+| Delete / Backspace | Delete the selected items |
+| Shift+click / Shift+drag | Add to the selection / select with a rectangle |
+| Ctrl+A | Select everything |
+| Ctrl+D | Duplicate |
+| Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut / paste (at the pointer) |
 | Alt+click | Delete a point |
 | Ctrl+Z / Ctrl+Y | Undo / redo |
 | Ctrl+S / Ctrl+O | Save / open a project |

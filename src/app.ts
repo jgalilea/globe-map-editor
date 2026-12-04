@@ -1020,6 +1020,25 @@ export class App implements EditorHost {
     input.value = String(Math.round(this.flat.centreLon * 10) / 10);
   }
 
+  copySelection(): void {
+    const n = this.editor.copySelection();
+    if (n) this.notify(n === 1 ? t('Copiado') : t('{0} elementos copiados', n));
+    this.refreshProps();
+  }
+
+  cutSelection(): void {
+    const n = this.editor.cutSelection();
+    if (n) this.notify(n === 1 ? t('Cortado') : t('{0} elementos cortados', n));
+  }
+
+  paste(): void {
+    if (!this.editor.paste()) this.notify(t('No hay nada copiado'));
+  }
+
+  duplicateSelection(): void {
+    this.editor.duplicateSelection();
+  }
+
   private fitView(): void {
     if (this.view === 'globe') this.globe?.resetView();
     else this.flat.fit();
@@ -1053,7 +1072,9 @@ export class App implements EditorHost {
     // The help dialog is open: its keys (Esc, Tab) are its own.
     if (document.querySelector('dialog[open]')) return;
     const target = e.target as HTMLElement;
-    const typing = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
+    // A colour box, tick box or slider with focus (e.g. after picking a colour) is not typing.
+    const keyless = target instanceof HTMLInputElement && ['color', 'checkbox', 'radio', 'range', 'button'].includes(target.type);
+    const typing = target && !keyless && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key.toLowerCase() === 'z' && !typing) {
       e.preventDefault();
@@ -1079,6 +1100,22 @@ export class App implements EditorHost {
     if (typing) {
       if (e.key === 'Escape') target.blur();
       return;
+    }
+    if (mod && !e.altKey && !e.shiftKey) {
+      const key = e.key.toLowerCase();
+      const run: Record<string, () => void> = {
+        c: () => this.copySelection(),
+        x: () => this.cutSelection(),
+        v: () => this.paste(),
+        d: () => this.duplicateSelection(),
+        a: () => this.editor.selectAll(),
+      };
+      if (run[key]) {
+        e.preventDefault();
+        if (this.editor.tool !== 'select' && key !== 'c') this.editor.setTool('select');
+        run[key]();
+        return;
+      }
     }
     if (mod || e.altKey) return;
     const tool = TOOLS.find((t) => t.key === e.key.toLowerCase());
@@ -1144,6 +1181,7 @@ export class App implements EditorHost {
     const box = this.els.layers;
     box.replaceChildren();
     const layers = [...this.project.layers].reverse();
+    const selected = this.editor.selectedIds;
     for (const layer of layers) {
       const visible = h('input', { type: 'checkbox', checked: layer.visible, title: t('Mostrar u ocultar la capa'), 'aria-label': t('Mostrar u ocultar la capa'), testid: 'layer-visible' });
       visible.addEventListener('click', (e) => e.stopPropagation());
@@ -1194,6 +1232,7 @@ export class App implements EditorHost {
         visible,
         icon(LAYER_ICONS[layer.type], 15),
         name,
+        layer.locked ? h('span', { class: 'layer-locked', title: t('Capa bloqueada'), testid: 'layer-locked' }, icon('lock', 13)) : '',
         h('span', { class: 'layer-type', title: `${LAYER_TYPE_NAMES[layer.type]} · ${layer.items.length}`, text: String(layer.items.length) }),
         h(
           'div',
@@ -1216,6 +1255,22 @@ export class App implements EditorHost {
           }, icon('trash', 14)),
         ),
       );
+      const lock = h('button', {
+        class: `icon ghost lock${layer.locked ? ' active' : ''}`,
+        title: layer.locked ? t('Desbloquear capa') : t('Bloquear capa: sus elementos no se seleccionan ni se mueven en el mapa'),
+        'aria-label': layer.locked ? t('Desbloquear capa') : t('Bloquear capa'),
+        'aria-pressed': String(layer.locked),
+        testid: 'layer-lock',
+        onclick: stop(() => {
+          layer.locked = !layer.locked;
+          // Its items leave the selection (they can still be picked in the list).
+          if (layer.locked) {
+            const keep = this.editor.selectedIds.filter((id) => !layer.items.some((i) => i.id === id));
+            if (keep.length !== this.editor.selectedIds.length) this.editor.selectMany(keep);
+          }
+          this.commit();
+        }),
+      }, icon(layer.locked ? 'lock' : 'lock-open', 14));
       // Opacity only for the active layer: one set of controls instead of one per layer.
       const opts = h(
         'div',
@@ -1233,16 +1288,18 @@ export class App implements EditorHost {
             this.commit();
           }),
         }, icon('restore', 14)),
+        lock,
       );
       const items = h('ul', { class: 'items' });
       for (const item of [...layer.items].reverse()) {
         items.append(
           h('li', {
-            class: item.id === this.editor.selectedId ? 'selected' : '',
+            class: selected.includes(item.id) ? 'selected' : '',
             testid: 'layer-item',
-            onclick: () => {
+            onclick: (e: MouseEvent) => {
               this.editor.setTool('select');
-              this.editor.select(item.id);
+              if (e.shiftKey || e.ctrlKey || e.metaKey || this.editor.additive) this.editor.toggleSelect(item.id);
+              else this.editor.select(item.id);
             },
           }, icon(ITEM_ICONS[item.kind], 13), itemName(item) || t('(sin nombre)')),
         );
@@ -1267,6 +1324,7 @@ export class App implements EditorHost {
     const found = this.editor.selectedId ? findItem(this.project, this.editor.selectedId) : null;
     this.refreshPropsPane();
     if (!found) {
+      const clip = this.editor.clipboard;
       box.append(
         h(
           'div',
@@ -1275,8 +1333,14 @@ export class App implements EditorHost {
           h('p', { class: 'empty-title', text: t('Nada seleccionado') }),
           h('p', { class: 'muted', text: t('Haz clic en un nombre, una ruta o una región del mapa, o en la lista de capas, para editarlo.') }),
           h('p', { class: 'muted', text: t('Para crear, elige Nombre, Ruta, Región o Varita en la barra superior.') }),
+          h('p', { class: 'muted', text: t('Mayús+clic o Mayús+arrastrar selecciona varios.') }),
+          clip ? h('button', { testid: 'paste', onclick: () => this.paste() }, ...withIcon('clipboard', clip.items.length === 1 ? t('Pegar') : t('Pegar ({0})', clip.items.length))) : '',
         ),
       );
+      return;
+    }
+    if (this.editor.selectedIds.length > 1) {
+      box.append(this.multiForm());
       return;
     }
     const { item, layer } = found;
@@ -1300,8 +1364,83 @@ export class App implements EditorHost {
     });
     box.append(
       h('div', { class: 'field field-select' }, h('label', { text: t('Capa') }), move),
-      h('div', { class: 'row actions-row' }, h('button', { class: 'danger', testid: 'delete-item', onclick: () => this.editor.deleteSelected() }, ...withIcon('trash', t('Eliminar')))),
+      this.selectionActions(),
     );
+    if (layer.locked) box.firstElementChild!.after(h('p', { class: 'note small', testid: 'locked-note' }, icon('lock', 13), ' ', t('Su capa está bloqueada: se edita aquí, pero no se puede mover en el mapa.')));
+  }
+
+  /** Duplicate, copy, delete and "select several" (taps add to the selection on touch). */
+  private selectionActions(): HTMLElement {
+    const multi = h('button', {
+      class: `icon${this.editor.additive ? ' active' : ''}`,
+      title: t('Seleccionar varios: cada toque añade o quita un elemento, y arrastrar en un hueco dibuja un rectángulo (con ratón, Mayús)'),
+      'aria-label': t('Seleccionar varios'),
+      'aria-pressed': String(this.editor.additive),
+      testid: 'multi-select',
+      onclick: () => {
+        this.editor.additive = !this.editor.additive;
+        this.refreshProps();
+      },
+    }, icon('select-all', 16));
+    return h(
+      'div',
+      { class: 'row actions-row' },
+      h('button', { testid: 'duplicate-item', title: t('Duplicar (Ctrl+D)'), onclick: () => this.duplicateSelection() }, ...withIcon('copy-plus', t('Duplicar'))),
+      h('button', { class: 'icon', testid: 'copy-item', title: t('Copiar (Ctrl+C)'), 'aria-label': t('Copiar'), onclick: () => this.copySelection() }, icon('copy', 16)),
+      multi,
+      h('button', { class: 'danger', testid: 'delete-item', onclick: () => this.editor.deleteSelected() }, ...withIcon('trash', t('Eliminar'))),
+    );
+  }
+
+  /** Several items selected: what they share (colour, layer) and the actions. */
+  private multiForm(): HTMLElement {
+    const items = this.editor.selectedItems;
+    const box = h('div', { class: 'multi', testid: 'multi-props' });
+    box.append(
+      h(
+        'div',
+        { class: 'props-title' },
+        icon('select-all', 16),
+        h('span', { text: t('{0} elementos', items.length) }),
+        h('button', { class: 'icon ghost', title: t('Deseleccionar'), 'aria-label': t('Deseleccionar'), testid: 'deselect', onclick: () => this.editor.select(null) }, icon('x', 16)),
+      ),
+      h('ul', { class: 'items multi-list' }, ...items.map((i) => h('li', { testid: 'multi-item' }, icon(ITEM_ICONS[i.kind], 13), itemName(i) || t('(sin nombre)')))),
+    );
+    // One colour for all: a name's text, a route's line, a region's fill and border.
+    const first = items[0];
+    const current = first.kind === 'region' ? first.fill : first.color;
+    const color = h('input', { type: 'color', value: current, testid: 'multi-color' });
+    const paint = (commit: boolean) => {
+      for (const i of items) {
+        if (i.kind === 'region') {
+          i.fill = color.value;
+          i.stroke = color.value;
+        } else i.color = color.value;
+      }
+      if (commit) this.commit();
+      else this.changed();
+    };
+    color.addEventListener('input', () => paint(false));
+    color.addEventListener('change', () => paint(true));
+    box.append(h('div', { class: 'field' }, h('label', { text: t('Color de todos') }), color));
+    // The same kind: they can go to another layer together.
+    if (items.every((i) => i.kind === first.kind)) {
+      const compatible = this.project.layers.filter((l) => KIND_FOR_LAYER[l.type] === first.kind);
+      if (compatible.length > 1) {
+        const move = h('select', { testid: 'multi-layer' });
+        move.append(h('option', { value: '', text: t('Mover a…') }));
+        compatible.forEach((l) => move.append(h('option', { value: l.id, text: l.name })));
+        move.addEventListener('change', () => {
+          if (!move.value) return;
+          for (const i of items) moveItemToLayer(this.project, i.id, move.value);
+          this.activeLayerId = move.value;
+          this.commit();
+        });
+        box.append(h('div', { class: 'field field-select' }, h('label', { text: t('Capa') }), move));
+      }
+    }
+    box.append(this.selectionActions(), h('p', { class: 'muted small', text: t('Arrastra cualquiera de ellos en el mapa para moverlos juntos.') }));
+    return box;
   }
 
   /** The measuring section shows while measuring; the "nothing selected" note only when there is nothing else. */
@@ -1844,6 +1983,10 @@ function helpLines(): Node[] {
         ['Esc', t('Cancelar / deseleccionar')],
         [t('Supr'), t('Borrar elemento')],
         [t('Alt+clic'), t('Borrar un punto')],
+        [t('Mayús+clic / Mayús+arrastrar'), t('Seleccionar varios')],
+        ['Ctrl+A', t('Seleccionar todo')],
+        ['Ctrl+D', t('Duplicar')],
+        ['Ctrl+C / Ctrl+X / Ctrl+V', t('Copiar / cortar / pegar')],
         ['Ctrl+Z / Ctrl+Y', t('Deshacer / rehacer')],
         ['Ctrl+S / Ctrl+O', t('Guardar / abrir proyecto')],
         [t('Rueda'), 'Zoom'],

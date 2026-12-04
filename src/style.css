@@ -941,6 +941,32 @@ aside.right {
 
 .actions-row {
   margin-top: 14px;
+  flex-wrap: wrap;
+}
+
+button.icon.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.layer-locked {
+  display: inline-flex;
+  color: var(--muted);
+}
+
+.note {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 10px;
+  color: var(--muted);
+}
+
+.multi-list {
+  max-height: 160px;
+  overflow: auto;
+  margin: 0 0 10px;
 }
 
 .presets {

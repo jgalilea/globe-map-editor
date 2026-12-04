@@ -46,8 +46,24 @@ import sun from '@tabler/icons/outline/sun.svg?raw';
 import moon from '@tabler/icons/outline/moon.svg?raw';
 import brightnessAuto from '@tabler/icons/outline/brightness-auto.svg?raw';
 import colorPicker from '@tabler/icons/outline/color-picker.svg?raw';
+import copy from '@tabler/icons/outline/copy.svg?raw';
+import copyPlus from '@tabler/icons/outline/copy-plus.svg?raw';
+import clipboard from '@tabler/icons/outline/clipboard.svg?raw';
+import lock from '@tabler/icons/outline/lock.svg?raw';
+import lockOpen from '@tabler/icons/outline/lock-open.svg?raw';
+import worldLatitude from '@tabler/icons/outline/world-latitude.svg?raw';
+import fileVector from '@tabler/icons/outline/file-vector.svg?raw';
+import selectAll from '@tabler/icons/outline/select-all.svg?raw';
 
 const ICONS = {
+  copy,
+  'copy-plus': copyPlus,
+  clipboard,
+  lock,
+  'lock-open': lockOpen,
+  'world-latitude': worldLatitude,
+  'file-vector': fileVector,
+  'select-all': selectAll,
   'adjustments-horizontal': adjustmentsHorizontal,
   check,
   'stack-2': stack2,
