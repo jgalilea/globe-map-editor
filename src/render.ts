@@ -325,7 +325,7 @@ export function regionLabelAt(r: RegionItem): UV {
 function regionLineStyle(r: RegionItem, i: number, s: number): { size: number; font: string; spacing: number } {
   const name = i === 0 && r.showName;
   const size = (name ? r.labelSize : r.labelSize * 0.6) * s;
-  return { size, font: `${name ? 'bold ' : ''}${size}px Georgia, serif`, spacing: name ? size * 0.12 : 0 };
+  return { size, font: `${name ? 'bold ' : ''}${size}px ${r.font}`, spacing: name ? size * 0.12 : 0 };
 }
 
 /**

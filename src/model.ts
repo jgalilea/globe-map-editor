@@ -136,6 +136,8 @@ export interface RegionItem {
   dash: Dash;
   showName: boolean;
   showArea: boolean;
+  /** Font of the name and area, as for labels (CSS family list, may be a Google font). */
+  font: string;
   labelSize: number;
   labelColor: string;
   /** Where the name goes, from the region's centre (it moves with the region). None: centred. */
@@ -315,6 +317,7 @@ export function newRegion(points: UV[], name = t('Región'), continent = false):
     dash: continent ? 'solid' : 'dashed',
     showName: true,
     showArea: false,
+    font: 'Georgia, serif',
     labelSize: continent ? 34 : 22,
     labelColor: '#ffffff',
   };
@@ -502,6 +505,7 @@ function parseItem(raw: unknown): Item | null {
       dash: oneOf(raw.dash, DASHES, d.dash),
       showName: bool(raw.showName, d.showName),
       showArea: bool(raw.showArea, d.showArea),
+      font: str(raw.font, d.font, LIMITS.short),
       labelSize: rng(raw.labelSize, d.labelSize, 4, 400),
       labelColor: str(raw.labelColor, d.labelColor, LIMITS.short),
       labelOffset: parseOffset(raw.labelOffset),

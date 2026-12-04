@@ -359,11 +359,11 @@ export class App implements EditorHost {
   /** Google fonts already asked for (so each one is requested and reported once). */
   private requestedFonts = new Set<string>();
 
-  /** Downloads the Google fonts used by labels and redraws the map when each one arrives. */
+  /** Downloads the Google fonts used by labels and regions, and redraws the map when each arrives. */
   private loadLabelFonts(): void {
     for (const layer of this.project.layers) {
       for (const item of layer.items) {
-        if (item.kind !== 'label') continue;
+        if (item.kind === 'route') continue;
         const fam = googleFamily(item.font);
         if (!fam || this.requestedFonts.has(fam)) continue;
         this.requestedFonts.add(fam);
@@ -1502,6 +1502,7 @@ export class App implements EditorHost {
       { key: 'strokeWidth', label: t('Grosor borde'), type: 'range', min: 0, max: 14, step: 0.5 },
       { key: 'dash', label: t('Trazo'), type: 'select', options: [['solid', t('Continuo')], ['dashed', t('Discontinuo')], ['dotted', t('Punteado')]] },
       { key: 'smooth', label: t('Bordes suaves'), type: 'checkbox' },
+      { key: 'font', label: t('Fuente'), type: 'custom', custom: (value, set) => this.fontControl(String(value), set) },
       { key: 'labelSize', label: t('Tamaño texto'), type: 'range', min: 8, max: 120, step: 1 },
       { key: 'labelColor', label: t('Color texto'), type: 'color' },
     ];

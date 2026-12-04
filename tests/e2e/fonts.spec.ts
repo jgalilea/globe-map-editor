@@ -179,3 +179,34 @@ test('los desplegables del panel derecho no se salen de la ventana', async ({ pa
     await page.mouse.click(700, 880);
   }
 });
+
+test('las regiones también eligen la fuente de su nombre, y se recarga al abrir el proyecto', async ({ page }) => {
+  await openApp(page);
+  const asked = await fakeGoogleFonts(page, ['Cinzel']);
+  await page.getByTestId('tool-region').click();
+  for (const [u, v] of [[0.3, 0.3], [0.5, 0.3], [0.5, 0.5], [0.3, 0.5]]) await clickMap(page, u, v);
+  await page.keyboard.press('Enter');
+  const region = () => appState<any>(page, 'app.project.layers.flatMap(l => l.items).find(i => i.kind === "region")');
+  expect((await region()).font).toBe('Georgia, serif');
+  // The name is drawn in the middle of the region: its pixels change with the font.
+  const namePixels = () =>
+    page.evaluate(() => {
+      const c = (window as any).__app.composite as HTMLCanvasElement;
+      return Array.from(c.getContext('2d')!.getImageData(c.width * 0.36, c.height * 0.38, c.width * 0.08, c.height * 0.04).data).join(',');
+    });
+  const before = await namePixels();
+  await page.getByTestId('label-font').selectOption({ label: 'Cinzel' });
+  await expect(page.getByTestId('font-status')).toContainText('se guarda para usarla sin conexión');
+  expect((await region()).font).toBe('"Cinzel", serif');
+  expect(asked).toContain('Cinzel');
+  await expect.poll(namePixels).not.toBe(before);
+  // Saved with the project; opening it loads the font again (from the copy kept offline).
+  const json = await page.evaluate(() => (window as any).__app.snapshot());
+  await page.reload();
+  await page.waitForFunction(() => (window as any).__app?.isReady);
+  await page.evaluate((j) => (window as any).__app.openProjectText(JSON.stringify({ app: 'globe-map-editor', image: null, seed: 3, project: JSON.parse(j) })), json);
+  expect((await region()).font).toBe('"Cinzel", serif');
+  await expect
+    .poll(() => page.evaluate(() => [...document.fonts].some((f) => f.family.replace(/"/g, '') === 'Cinzel' && f.status === 'loaded')))
+    .toBe(true);
+});

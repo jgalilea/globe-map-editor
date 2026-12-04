@@ -83,7 +83,7 @@ On the flat map a route runs straight across the map as you see it. On the globe
 
 ### Regions (G)
 
-Regions are polygons with a colour fill, or transparent (opacity 0). Use them for continents, countries or kingdoms. They can show their name and **area**.
+Regions are polygons with a colour fill, or transparent (opacity 0). Use them for continents, countries or kingdoms. They can show their name and **area**, in the font, size and colour you choose (the same fonts as names, Google Fonts included).
 
 The name goes in the middle of the region. To move it (for example, when a continent's name covers the regions inside it), select the region and drag its name; **Centre name** in its properties puts it back. Moving the region takes the name along. There is no limit on the number of points; the magic wand keeps its outlines to 400 points at most.
 
