@@ -997,11 +997,11 @@ export class App implements EditorHost {
     const apply = () => {
       const v = Number(input.value);
       if (input.value === '' || !Number.isFinite(v)) return;
-      this.flat.setLonShift(v / 360);
+      this.flat.setCentreLon(v);
     };
     input.addEventListener('input', apply);
     input.addEventListener('change', apply);
-    const reset = h('button', { class: 'icon', title: t('Restablecer centro (0°)'), testid: 'centre-reset', onclick: () => this.flat.setLonShift(0) }, icon('restore', 14));
+    const reset = h('button', { class: 'icon', title: t('Restablecer centro (0°)'), testid: 'centre-reset', onclick: () => this.flat.setCentreLon(0) }, icon('restore', 14));
     this.els.centreInput = input;
     this.els.centreControl = h(
       'div',

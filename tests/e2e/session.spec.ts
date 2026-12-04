@@ -84,6 +84,38 @@ test('desplazar el centro del plano permite dibujar rutas que cruzan el borde', 
   await expect(page.getByTestId('centre-lon')).toHaveValue('0');
 });
 
+test('con el mapa ampliado, el centro sigue al arrastre y los grados y ↺ mueven el mapa', async ({ page }) => {
+  await openApp(page);
+  const view = (await page.getByTestId('flat-view').boundingBox())!;
+  // Zoomed in: the map is wider than the view and dragging pans it.
+  await page.evaluate(([x, y]) => (window as any).__app.flat.zoomAt(x, y, 3), [view.width / 2, view.height / 2]);
+  /** Longitude in the middle of the view, from what is drawn there. */
+  const middleLon = () =>
+    page.evaluate(([x, y]) => {
+      const u = (window as any).__app.flat.screenToUV(x, y).u;
+      const lon = ((((u - 0.5) * 360) % 360) + 360) % 360;
+      return lon > 180 ? lon - 360 : lon;
+    }, [view.width / 2, view.height / 2]);
+  const box = page.getByTestId('centre-lon');
+  await expect(box).toHaveValue('0');
+  // Dragging the map to the right brings western longitudes to the middle: the box follows.
+  await page.mouse.move(view.x + view.width / 2, view.y + view.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(view.x + view.width / 2 + 120, view.y + view.height / 2, { steps: 5 });
+  await page.mouse.up();
+  const after = await middleLon();
+  expect(after).toBeLessThan(-5);
+  expect(Number(await box.inputValue())).toBeCloseTo(after, 0);
+  // Typing degrees moves the map there.
+  await box.fill('90');
+  await box.press('Enter');
+  expect(await middleLon()).toBeCloseTo(90, 1);
+  // ↺ puts longitude 0 back in the middle.
+  await page.getByTestId('centre-reset').click();
+  expect(await middleLon()).toBeCloseTo(0, 1);
+  await expect(box).toHaveValue('0');
+});
+
 test('los valores se pueden restablecer a los predeterminados', async ({ page }) => {
   await openApp(page);
   await page.getByTestId('tool-label').click();

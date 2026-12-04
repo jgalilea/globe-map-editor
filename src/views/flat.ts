@@ -23,7 +23,7 @@ export class FlatView implements MapView {
    * edge. Lets you put the antimeridian in the middle and draw straight across it.
    */
   lonShift = 0;
-  /** Called when `lonShift` changes. */
+  /** Called when the longitude in the middle of the view may have changed (turn, pan, zoom). */
   onShiftChange: (() => void) | null = null;
   private drag: { x: number; y: number; ox: number; oy: number; shift: number; id: number } | null = null;
   /** Fingers on the map, for pinch-zoom and two-finger pan. */
@@ -84,6 +84,7 @@ export class FlatView implements MapView {
     this.ox = (w - this.mapW) / 2;
     this.oy = (h - this.mapW / 2) / 2;
     this.requestRender();
+    this.onShiftChange?.();
   }
 
   zoomAt(x: number, y: number, factor: number): void {
@@ -94,6 +95,7 @@ export class FlatView implements MapView {
     this.mapW = newW;
     this.clampPan();
     this.requestRender();
+    this.onShiftChange?.();
   }
 
   private clampPan(): void {
@@ -164,6 +166,8 @@ export class FlatView implements MapView {
     if (mapH <= this.height) this.oy = (this.height - mapH) / 2;
     else this.oy = Math.min(0, Math.max(this.height - mapH, this.oy));
     this.requestRender();
+    // Zoomed in, dragging pans instead of turning the map: the centre moves all the same.
+    if (!this.fitsWidth()) this.onShiftChange?.();
   }
 
   private onUp(e: PointerEvent): void {
@@ -181,11 +185,27 @@ export class FlatView implements MapView {
     this.onShiftChange?.();
   }
 
-  /** Longitude (degrees, -180…180] at the centre of the flat map. */
+  /**
+   * Longitude (degrees, -180…180] in the middle of the view. With the whole map in view it
+   * depends only on the turn (`lonShift`); zoomed in, also on how far the map was dragged.
+   */
   get centreLon(): number {
-    let lon = this.lonShift * 360;
-    if (lon > 180) lon -= 360;
-    return lon;
+    const u = this.fitsWidth() ? 0.5 + this.lonShift : (this.width / 2 - this.ox) / this.mapW + this.lonShift;
+    const lon = ((((u - 0.5) * 360) % 360) + 360) % 360;
+    return lon > 180 ? lon - 360 : lon;
+  }
+
+  /** Puts a longitude in the middle of the view: turns the whole map, or pans when zoomed in. */
+  setCentreLon(lon: number): void {
+    if (this.fitsWidth()) {
+      this.setLonShift(lon / 360);
+      return;
+    }
+    this.lonShift = 0;
+    this.ox = this.width / 2 - (0.5 + lon / 360) * this.mapW;
+    this.clampPan();
+    this.requestRender();
+    this.onShiftChange?.();
   }
 
   screenToUV(x: number, y: number): UV | null {
