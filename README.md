@@ -153,6 +153,10 @@ Actions that cannot be undone ask for confirmation: replacing your map, opening 
 
 **File → Saved versions…** keeps named copies of the map in the browser (“before redoing the south”), each with its names, routes, regions, settings and map image. Going back to one is safe: what you have at that moment is saved first as another version, so you can return to it. Versions can be renamed and deleted. A map image shared by several versions is stored only once. Like the autosave, versions stay in this browser only; use **File → Save project** to keep a file or move the map to another device.
 
+### First-time tips
+
+A small tip appears the first time something easy to miss comes up: the magnet when you start drawing, the curve when you select a name, text along a route, copy style when you have several items of one kind, the layer search on a busy map, saved versions after a good amount of work, and the title and legend after a first export. Each tip shows once, never two together and a few minutes apart, and goes away on its own. **No more tips** turns them off for good in this browser.
+
 ### Animated GIF
 
 **Export → Animated GIF…** opens its settings in the **Planet** tab. Create a GIF of the planet spinning, then download it, or delete it and make another. You can set the size, the speed (also in reverse), the frames per second, the axial tilt and the camera angle. Each GIF makes exactly one turn and loops seamlessly.

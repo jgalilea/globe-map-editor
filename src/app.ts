@@ -56,6 +56,7 @@ import { THEMES, getTheme, onThemeChange, setTheme, type Theme } from './theme';
 import { BASIC_FONTS, GOOGLE_FONT_GROUPS, cleanFamily, googleFamily, googleFontValue, loadGoogleFont } from './fonts';
 import { MARKER_GROUPS, markerSvg } from './map-icons';
 import { loadState, saveState } from './storage';
+import { Tips } from './tips';
 import { deleteVersion, listVersions, loadVersion, renameVersion, saveVersion, type VersionInfo } from './versions';
 
 const MAX_WORKING_WIDTH = 4096;
@@ -229,6 +230,7 @@ export class App implements EditorHost {
     this.renderCompositeNow();
     this.history.push(this.snapshot());
     this.scheduleSave();
+    if (++this.commits === 40) this.tips.offer('versions', t('Antes de un cambio grande, guarda una copia en Archivo → Versiones guardadas, para poder volver.'));
     this.refreshLayers();
     this.refreshInfo();
     this.refreshToolbar();
@@ -245,9 +247,30 @@ export class App implements EditorHost {
       .join('|');
   }
 
+  /** First-time tips about things that are easy to miss. */
+  readonly tips = new Tips();
+  /** Changes made in this visit (the tip about saved versions waits for real work). */
+  private commits = 0;
+
+  /** A tip for what was just selected, if it has one not seen yet. */
+  private offerSelectionTip(): void {
+    const item = this.editor.selected;
+    if (!item || this.editor.selectedIds.length !== 1) return;
+    const all = this.project.layers.flatMap((l) => l.items);
+    if (item.kind === 'label') this.tips.offer('curve', t('«Curva» dobla un nombre en arco, para mares y cordilleras.'));
+    else if (item.kind === 'route') this.tips.offer('along', t('«Texto siguiendo la ruta» hace que el nombre se curve con la línea, como el de un río.'));
+    if (all.filter((i) => i.kind === item.kind).length >= 3) {
+      this.tips.offer('style', t('La brocha copia el aspecto de este elemento para pegarlo en otros del mismo tipo.'));
+    }
+    if (all.length >= 15) {
+      this.tips.offer('search', touchFirst() ? t('Busca por nombre en la lista de capas; el botón «Verlo en el mapa» lleva el mapa hasta lo seleccionado.') : t('Busca por nombre en la lista de capas; la tecla F lleva el mapa hasta lo seleccionado.'));
+    }
+  }
+
   selectionChanged(): void {
     this.refreshLayers();
     this.refreshProps();
+    this.offerSelectionTip();
     if (this.editor.selected) this.showTab('props');
     // On a phone, a new name needs its text typed in the properties panel: open it.
     const item = this.editor.selected;
@@ -263,6 +286,14 @@ export class App implements EditorHost {
 
   toolChanged(): void {
     this.refreshToolbar();
+    if (this.editor.tool === 'route' || this.editor.tool === 'region') {
+      this.tips.offer(
+        'snap',
+        touchFirst()
+          ? t('Los puntos se pegan a los bordes de las regiones y rutas cercanas (imán). Se quita con la casilla «Imán».')
+          : t('Los puntos se pegan a los bordes de las regiones y rutas cercanas (imán). Mantén Alt para soltarlos, o quita la casilla «Imán».'),
+      );
+    }
     if (this.editor.tool === 'measure') this.showTab('props');
   }
 
@@ -426,6 +457,13 @@ export class App implements EditorHost {
     const canvas = this.exportMapCanvas();
     const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'));
     if (blob) download(blob, t('{0}-mapa.png', slugify(this.project.name)));
+    this.offerExportTip();
+  }
+
+  /** After a first export without them: the title and legend exist. */
+  private offerExportTip(): void {
+    const st = this.project.settings;
+    if (!st.title.show && !st.legend.show) this.tips.offer('legend', t('Puedes añadir un título y una leyenda a la imagen en Planeta → Título y leyenda.'));
   }
 
   /** The flat map as SVG: each layer a group, text as text, the base image embedded. */
@@ -433,6 +471,7 @@ export class App implements EditorHost {
     const w = Math.max(1024, Math.min(MAX_EXPORT_WIDTH, this.baseImageSize.w));
     const svg = renderMapSvg(this.project, this.baseImage, w);
     download(new Blob([svg], { type: 'image/svg+xml' }), t('{0}-mapa.svg', slugify(this.project.name)));
+    this.offerExportTip();
   }
 
   /** Output width of an area export, in pixels (set from the area's own resolution when chosen). */
@@ -987,7 +1026,7 @@ export class App implements EditorHost {
         h('button', { class: 'icon floating', title: t('Encajar / restablecer vista'), 'aria-label': t('Encajar / restablecer vista'), testid: 'fit-view', onclick: () => this.fitView() }, icon('arrows-maximize', 18)),
         drawerButton('right', 'open-props', 'adjustments-horizontal', t('Propiedades')),
       ),
-      h('div', { class: 'overlay-bottom' }, this.els.hint, this.buildDrawActions(), this.buildAreaBar()),
+      h('div', { class: 'overlay-bottom' }, this.tips.element, this.els.hint, this.buildDrawActions(), this.buildAreaBar()),
       this.els.status,
       h('div', { class: 'drop-overlay' }, h('div', {}, icon('upload', 32), h('div', { text: t('Suelta aquí la imagen del mapa o un proyecto .json') }))),
     );

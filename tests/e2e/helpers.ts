@@ -1,7 +1,9 @@
 import { expect, type Page } from '@playwright/test';
 
-export async function openApp(page: Page): Promise<string[]> {
+export async function openApp(page: Page, { tips = false } = {}): Promise<string[]> {
   const errors: string[] = [];
+  // First-time tips would pop up over the map in every test: they have their own.
+  if (!tips) await page.addInitScript(() => localStorage.setItem('globe-map-editor-tips', JSON.stringify({ seen: [], off: true })));
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
