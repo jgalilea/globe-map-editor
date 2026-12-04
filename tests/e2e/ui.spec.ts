@@ -166,3 +166,49 @@ test('el tema es automático por defecto y se puede fijar claro u oscuro', async
   await expect(body).toHaveCSS('background-color', 'rgb(238, 241, 246)');
   expect(await page.evaluate(() => localStorage.getItem('globe-map-editor-theme'))).toBeNull();
 });
+
+test('el selector de color se abre dentro de la pantalla y aplica, confirma y deshace', async ({ page }) => {
+  await openApp(page);
+  await drawPath(page, 'region', [[0.3, 0.3], [0.5, 0.3], [0.5, 0.5], [0.3, 0.5]]);
+  const fill = () => page.evaluate(() => (window as any).__app.project.layers[1].items[0].fill);
+  const before = await fill();
+  // The fill colour box is near the right edge of the window.
+  const input = page.locator('[data-pane="props"] .field-color input[type="color"]').first();
+  await input.click();
+  const picker = page.getByTestId('color-picker');
+  await expect(picker).toBeVisible();
+  const box = (await picker.boundingBox())!;
+  const vp = page.viewportSize()!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(vp.width);
+  expect(box.y + box.height).toBeLessThanOrEqual(vp.height);
+  // Its contents stay inside it too.
+  const hexBox = (await page.getByTestId('color-hex').boundingBox())!;
+  expect(hexBox.x + hexBox.width).toBeLessThanOrEqual(box.x + box.width);
+  // Typing a code applies it at once; Enter closes and records it (one undo step).
+  await page.getByTestId('color-hex').fill('#c0ffee');
+  expect(await fill()).toBe('#c0ffee');
+  await page.getByTestId('color-hex').press('Enter');
+  await expect(picker).toHaveCount(0);
+  await page.getByTestId('undo').click();
+  expect(await fill()).toBe(before);
+  // Dragging in the square, past its edge: the darkest corner is black.
+  await input.click();
+  const area = (await page.getByTestId('color-area').boundingBox())!;
+  await page.mouse.move(area.x + 5, area.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(area.x + area.width + 30, area.y + area.height + 30, { steps: 4 });
+  await page.mouse.up();
+  expect(await fill()).toBe('#000000');
+  // Esc gives up: back to the colour it had when it opened.
+  await page.keyboard.press('Escape');
+  await expect(picker).toHaveCount(0);
+  expect(await fill()).toBe(before);
+  // A quick colour, then a click outside closes it.
+  await input.click();
+  await picker.locator('.cp-swatch[title="#d94841"]').click();
+  expect(await fill()).toBe('#d94841');
+  await page.mouse.click(5, vp.height - 5);
+  await expect(picker).toHaveCount(0);
+  expect(await fill()).toBe('#d94841');
+});

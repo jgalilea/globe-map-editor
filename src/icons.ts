@@ -45,6 +45,7 @@ import handFinger from '@tabler/icons/outline/hand-finger.svg?raw';
 import sun from '@tabler/icons/outline/sun.svg?raw';
 import moon from '@tabler/icons/outline/moon.svg?raw';
 import brightnessAuto from '@tabler/icons/outline/brightness-auto.svg?raw';
+import colorPicker from '@tabler/icons/outline/color-picker.svg?raw';
 
 const ICONS = {
   'adjustments-horizontal': adjustmentsHorizontal,
@@ -91,6 +92,7 @@ const ICONS = {
   sun,
   moon,
   'brightness-auto': brightnessAuto,
+  'color-picker': colorPicker,
 } as const;
 
 export type IconName = keyof typeof ICONS;

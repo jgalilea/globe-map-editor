@@ -415,4 +415,7 @@ export const EN: Record<string, string> = {
   'Volver a poner el nombre en el centro de la región': 'Put the name back in the middle of the region',
   'Centrar nombre': 'Centre name',
   'Arrastra el nombre en el mapa para moverlo.': 'Drag the name on the map to move it.',
+  'Código del color': 'Colour code',
+  'Tomar un color de la pantalla': 'Pick a colour from the screen',
+  'Elegir color': 'Choose a colour',
 };
