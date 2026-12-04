@@ -1282,6 +1282,16 @@ button.link:hover {
   color: var(--text);
 }
 
+button.link.strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.tip.notice {
+  border-color: var(--accent);
+}
+
 .hint {
   background: var(--glass);
   border: 1px solid var(--border);

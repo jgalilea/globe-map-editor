@@ -147,11 +147,20 @@ Every slider has a number field beside it, so you can type a value or step it wi
 
 The uploaded map and all edits are saved in the browser (IndexedDB) and come back when you reload or reopen the site. **File → New map** starts a map from scratch.
 
+**Everything stays in this browser on this device; nothing is uploaded.** A browser may delete a site's data when disk space runs low, when you clear browsing data, or (Safari) after some days without a visit. So:
+
+- After your first change, the app asks the browser to keep its data (persistent storage). Chrome and Edge decide by themselves; Firefox may ask you.
+- The first time you edit, a notice says that the work is only in this browser, with a **Save project now** button.
+- After 50 changes without downloading the project, and every 100 more, it reminds you again. Downloading the project (**File → Save project**, Ctrl+S) or opening one from a file resets the count.
+- The help (**?**) explains this under *Where your work is kept*.
+
+The `.globe.json` project file is the real backup: keep it wherever you like, and **File → Open project** brings it back here or on another device.
+
 Actions that cannot be undone ask for confirmation: replacing your map, opening another project, starting a new one and deleting the GIF. Everything else can be undone with Ctrl+Z.
 
 ### Saved versions
 
-**File → Saved versions…** keeps named copies of the map in the browser (“before redoing the south”), each with its names, routes, regions, settings and map image. Going back to one is safe: what you have at that moment is saved first as another version, so you can return to it. Versions can be renamed and deleted. A map image shared by several versions is stored only once. Like the autosave, versions stay in this browser only; use **File → Save project** to keep a file or move the map to another device.
+**File → Saved versions…** keeps named copies of the map in the browser (“before redoing the south”), each with its names, routes, regions, settings and map image. Going back to one is safe: what you have at that moment is saved first as another version, so you can return to it. Versions can be renamed and deleted. A map image shared by several versions is stored only once. Like the autosave, versions stay in this browser only, so they are not a backup; use **File → Save project** to keep a file or move the map to another device.
 
 ### First-time tips
 

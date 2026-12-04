@@ -1,9 +1,16 @@
 import { expect, type Page } from '@playwright/test';
 
-export async function openApp(page: Page, { tips = false } = {}): Promise<string[]> {
+export async function openApp(page: Page, { tips = false, storageNotice = false } = {}): Promise<string[]> {
   const errors: string[] = [];
-  // First-time tips would pop up over the map in every test: they have their own.
-  if (!tips) await page.addInitScript(() => localStorage.setItem('globe-map-editor-tips', JSON.stringify({ seen: [], off: true })));
+  // First-time tips and the "only in this browser" notice would pop up over the map in every
+  // test: tips.spec.ts and backup.spec.ts turn them on.
+  await page.addInitScript(
+    ([tips, storageNotice]) => {
+      if (!tips) localStorage.setItem('globe-map-editor-tips', JSON.stringify({ seen: [], off: true }));
+      if (!storageNotice) localStorage.setItem('globe-map-editor-storage-told', '1');
+    },
+    [tips, storageNotice],
+  );
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());

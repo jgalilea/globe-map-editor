@@ -56,6 +56,7 @@ import { THEMES, getTheme, onThemeChange, setTheme, type Theme } from './theme';
 import { BASIC_FONTS, GOOGLE_FONT_GROUPS, cleanFamily, googleFamily, googleFontValue, loadGoogleFont } from './fonts';
 import { MARKER_GROUPS, markerSvg } from './map-icons';
 import { loadState, saveState } from './storage';
+import { Backup, parseBackup, type BackupState } from './backup';
 import { Tips } from './tips';
 import { deleteVersion, listVersions, loadVersion, renameVersion, saveVersion, type VersionInfo } from './versions';
 
@@ -76,6 +77,7 @@ interface Autosave {
   gif: GifOptions;
   wand: WandOptions;
   snap?: boolean;
+  backup?: BackupState;
   lonShift: number;
   view: 'flat' | 'globe';
   savedAt: number;
@@ -230,6 +232,7 @@ export class App implements EditorHost {
     this.renderCompositeNow();
     this.history.push(this.snapshot());
     this.scheduleSave();
+    this.backup.changed();
     if (++this.commits === 40) this.tips.offer('versions', t('Antes de un cambio grande, guarda una copia en Archivo → Versiones guardadas, para poder volver.'));
     this.refreshLayers();
     this.refreshInfo();
@@ -249,6 +252,8 @@ export class App implements EditorHost {
 
   /** First-time tips about things that are easy to miss. */
   readonly tips = new Tips();
+  /** Keeping the work: asks the browser to keep it, and reminds to download a copy. */
+  readonly backup = new Backup(this.tips, () => this.saveProject());
   /** Changes made in this visit (the tip about saved versions waits for real work). */
   private commits = 0;
 
@@ -614,10 +619,14 @@ export class App implements EditorHost {
   saveProject(): void {
     const json = serializeProjectFile(this.project, this.baseImageDataUrl, this.seed);
     download(new Blob([json], { type: 'application/json' }), `${slugify(this.project.name)}.globe.json`);
+    this.backup.saved();
+    this.scheduleSave();
   }
 
   async openProjectText(text: string): Promise<void> {
     await this.applyProjectFile(parseProjectFile(text));
+    // It came from a file: that file is the copy.
+    this.backup.saved();
     this.scheduleSave(true);
     this.toast(t('Proyecto cargado.'));
   }
@@ -657,6 +666,7 @@ export class App implements EditorHost {
       gif: { ...this.gifOptions },
       wand: { ...this.editor.wandOptions },
       snap: this.editor.snapEnabled,
+      backup: this.backup.state,
       lonShift: this.flat.lonShift,
       view: this.view,
       savedAt: Date.now(),
@@ -695,6 +705,7 @@ export class App implements EditorHost {
     Object.assign(this.editor.wandOptions, state.wand ?? {});
     this.syncWandOptions();
     this.editor.snapEnabled = state.snap ?? true;
+    this.backup.state = parseBackup(state.backup);
     (this.els.snap as HTMLInputElement).checked = this.editor.snapEnabled;
     this.syncCentreControl();
     this.pendingGlobe = { ...defaultGlobe(), ...(state.globe ?? {}) };
@@ -711,6 +722,7 @@ export class App implements EditorHost {
     // Reset synchronously (no await before this point), then overwrite the saved session.
     clearTimeout(this.saveTimer);
     this.project = createProject();
+    this.backup.state = parseBackup(null);
     this.editor.selectedId = null;
     this.editor.drawing = [];
     this.editor.measure = [];
@@ -1193,6 +1205,7 @@ export class App implements EditorHost {
         'div',
         { class: 'dialog-body' },
         h('p', { class: 'muted small', text: t('Copias del mapa guardadas en este navegador. Volver a una no borra nada: lo que tienes ahora se guarda antes como otra versión.') }),
+        h('p', { class: 'muted small', text: t('No son una copia de seguridad: si el navegador borra sus datos, se pierden con el resto. Para eso, Archivo → Guardar proyecto.') }),
         form,
         this.els.versionList,
       ),
@@ -2607,8 +2620,10 @@ function helpLines(): Node[] {
       h('li', { text: t('Sube un mapa en proyección equirectangular (proporción 2:1) para que envuelva el planeta sin deformarse. También puedes arrastrarlo a la ventana.') }),
       h('li', { text: t('Elige una herramienta en la barra superior y haz clic en el mapa: nombres, rutas, regiones o la varita, que sigue los bordes del mapa.') }),
       h('li', { text: t('Cambia entre el mapa plano y el globo con los botones de arriba a la izquierda del mapa.') }),
-      h('li', { text: t('Tu trabajo se guarda solo en este navegador. Usa Archivo → Guardar proyecto para tener una copia, y Exportar para descargar imágenes o un GIF.') }),
+      h('li', { text: t('Exporta imágenes o un GIF desde el menú Exportar.') }),
     ),
+    h('h3', { text: t('Dónde se guarda tu trabajo') }),
+    h('p', { testid: 'help-storage', text: t('Todo (el mapa, las ediciones y las versiones guardadas) se queda solo en este navegador y en este dispositivo: no se sube a ningún servidor. El navegador puede borrarlo si falta espacio, si borras los datos de navegación o, en Safari, tras unos días sin abrir la web. Para no perder nada, descarga el proyecto con Archivo → Guardar proyecto (Ctrl+S) y guarda ese archivo donde quieras; con Archivo → Abrir proyecto lo recuperas aquí o en otro dispositivo.') }),
     h('p', { class: 'muted', text: t('Las capas de arriba se dibujan encima. Los elementos nuevos van a la capa activa si es del tipo adecuado.') }),
     h('h3', { text: touch ? t('Gestos') : t('Atajos de teclado') }),
     h('div', { class: 'shortcuts' }, ...lines.map(([k, t]) => h('div', {}, h('kbd', { text: k.replace(' ◦', '\u00a0◦') }), h('span', { text: t })))),

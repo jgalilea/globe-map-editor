@@ -5,7 +5,7 @@
  */
 import { h } from './dom';
 import { t } from './i18n';
-import { icon } from './icons';
+import { icon, type IconName } from './icons';
 
 const KEY = 'globe-map-editor-tips';
 /** Least time between two tips. */
@@ -39,15 +39,39 @@ export class Tips {
     if (!this.element.hidden || performance.now() - this.lastShown < GAP_MS) return false;
     this.state.seen.push(id);
     this.save();
+    const off = h('button', { class: 'link', testid: 'tips-off', onclick: () => this.turnOff() }, t('No más consejos'));
+    this.show(id, 'bulb', text, off, SHOW_MS);
+    return true;
+  }
+
+  /**
+   * Something the user must know (not a tip): shown whatever the tip settings, over a tip if
+   * there is one, and it stays until closed or its action is used.
+   */
+  notice(id: string, text: string, action?: { label: string; run: () => void }): void {
+    const button = action
+      ? h('button', {
+          class: 'link strong',
+          testid: 'notice-action',
+          onclick: () => {
+            this.hide();
+            action.run();
+          },
+        }, action.label)
+      : null;
+    this.show(id, 'device-floppy', text, button, 0);
+    this.element.classList.add('notice');
+  }
+
+  private show(id: string, iconName: IconName, text: string, extra: HTMLElement | null, ms: number): void {
     this.lastShown = performance.now();
     const close = h('button', { class: 'icon ghost', testid: 'tip-close', title: t('Entendido'), 'aria-label': t('Entendido'), onclick: () => this.hide() }, icon('x', 14));
-    const off = h('button', { class: 'link', testid: 'tips-off', onclick: () => this.turnOff() }, t('No más consejos'));
     this.element.dataset.tip = id;
-    this.element.replaceChildren(icon('bulb', 16), h('div', { class: 'tip-body' }, h('span', { text }), off), close);
+    this.element.classList.remove('notice');
+    this.element.replaceChildren(icon(iconName, 16), h('div', { class: 'tip-body' }, h('span', { text }), extra), close);
     this.element.hidden = false;
     clearTimeout(this.timer);
-    this.timer = window.setTimeout(() => this.hide(), SHOW_MS);
-    return true;
+    if (ms) this.timer = window.setTimeout(() => this.hide(), ms);
   }
 
   hide(): void {
