@@ -1,5 +1,5 @@
 /* =====================================================================
- * Globe Map Editor: one dark theme, desktop first, then tablets and phones.
+ * Globe Map Editor: dark and light themes, desktop first, then tablets and phones.
  * ===================================================================== */
 
 :root {
@@ -15,13 +15,70 @@
   --accent: #4aa3ff;
   --accent-soft: rgb(74 163 255 / 16%);
   --accent-text: #8cc6ff;
+  --accent-hover: #6bb5ff;
+  --on-accent: #04162b;
   --danger: #ff6b6b;
   --radius: 10px;
   --radius-sm: 7px;
   --shadow: 0 12px 32px rgb(0 0 0 / 45%);
+  --float-shadow: 0 4px 16px rgb(0 0 0 / 30%);
   --glass: rgb(14 19 29 / 86%);
+  --toast-bg: #1c2a42;
+  --toast-error-bg: #3a1f25;
   --topbar-h: 52px;
   color-scheme: dark;
+}
+
+/* Light colours: chosen in the theme menu, or the system's while it is on automatic (the
+   default, no data-theme). The two blocks must stay the same (a unit test checks it). */
+:root[data-theme='light'] {
+  --bg: #eef1f6;
+  --panel: #ffffff;
+  --panel-2: #f5f7fb;
+  --panel-3: #e9edf4;
+  --field: #ffffff;
+  --border: #dfe4ec;
+  --border-strong: #c3cbd8;
+  --text: #172033;
+  --muted: #5d6a80;
+  --accent: #1f74d8;
+  --accent-soft: rgb(31 116 216 / 11%);
+  --accent-text: #155fb3;
+  --accent-hover: #1866c0;
+  --on-accent: #ffffff;
+  --danger: #cf3a3a;
+  --shadow: 0 12px 32px rgb(23 32 51 / 16%);
+  --float-shadow: 0 4px 16px rgb(23 32 51 / 14%);
+  --glass: rgb(255 255 255 / 88%);
+  --toast-bg: #ffffff;
+  --toast-error-bg: #fdecec;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark']) {
+    --bg: #eef1f6;
+    --panel: #ffffff;
+    --panel-2: #f5f7fb;
+    --panel-3: #e9edf4;
+    --field: #ffffff;
+    --border: #dfe4ec;
+    --border-strong: #c3cbd8;
+    --text: #172033;
+    --muted: #5d6a80;
+    --accent: #1f74d8;
+    --accent-soft: rgb(31 116 216 / 11%);
+    --accent-text: #155fb3;
+    --accent-hover: #1866c0;
+    --on-accent: #ffffff;
+    --danger: #cf3a3a;
+    --shadow: 0 12px 32px rgb(23 32 51 / 16%);
+    --float-shadow: 0 4px 16px rgb(23 32 51 / 14%);
+    --glass: rgb(255 255 255 / 88%);
+    --toast-bg: #ffffff;
+    --toast-error-bg: #fdecec;
+    color-scheme: light;
+  }
 }
 
 * {
@@ -131,13 +188,13 @@ button:disabled {
 button.primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #04162b;
+  color: var(--on-accent);
   font-weight: 600;
 }
 
 button.primary:hover:not(:disabled) {
-  background: #6bb5ff;
-  border-color: #6bb5ff;
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
 button.active {
@@ -271,7 +328,7 @@ button.reset.is-default {
 
 .segmented > button.active {
   background: var(--accent-soft);
-  border-color: rgb(74 163 255 / 45%);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
   color: var(--accent-text);
 }
 
@@ -636,8 +693,8 @@ aside.right {
 }
 
 .layer.active {
-  border-color: rgb(74 163 255 / 60%);
-  box-shadow: 0 0 0 1px rgb(74 163 255 / 25%);
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent);
 }
 
 .layer.hidden-layer .layer-head > svg.ti,
@@ -1001,7 +1058,7 @@ progress {
   background: var(--glass);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 30%);
+  box-shadow: var(--float-shadow);
   backdrop-filter: blur(8px);
 }
 
@@ -1164,7 +1221,7 @@ button.floating:hover:not(:disabled) {
   text-align: center;
   border: 2px dashed var(--accent);
   border-radius: 16px;
-  background: rgb(74 163 255 / 12%);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
   font-size: 16px;
   pointer-events: none;
 }
@@ -1188,8 +1245,8 @@ button.floating:hover:not(:disabled) {
   z-index: 70;
   max-width: min(560px, calc(100vw - 24px));
   padding: 9px 16px;
-  background: #1c2a42;
-  border: 1px solid rgb(74 163 255 / 50%);
+  background: var(--toast-bg);
+  border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   animation: pop 0.15s ease-out;
@@ -1197,7 +1254,7 @@ button.floating:hover:not(:disabled) {
 
 .toast.error {
   border-color: var(--danger);
-  background: #3a1f25;
+  background: var(--toast-error-bg);
 }
 
 /* ---------- Help ---------- */
@@ -1380,7 +1437,7 @@ button.floating:hover:not(:disabled) {
   }
 
   option:checked {
-    background: rgb(74 163 255 / 28%);
+    background: color-mix(in srgb, var(--accent) 28%, transparent);
   }
 
   option::checkmark {
@@ -1716,6 +1773,11 @@ button.floating:hover:not(:disabled) {
 @media (max-width: 520px) {
   .topbar .brand,
   .topbar .upload {
+    display: none;
+  }
+
+  /* Menus show only their icon: the arrow would not leave room for every button. */
+  .topbar .menu-button .caret {
     display: none;
   }
 

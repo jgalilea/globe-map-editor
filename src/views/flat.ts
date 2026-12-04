@@ -1,6 +1,7 @@
 import type { UV, XY } from '../geo';
 import type { Project } from '../model';
 import { drawScaleBar } from '../render';
+import { mapBackground } from '../theme';
 import type { MapView, OverlayDrawer } from './types';
 
 /** Flat (equirectangular) view with pan, zoom and horizontal wrap-around. */
@@ -242,7 +243,7 @@ export class FlatView implements MapView {
     const ctx = this.ctx;
     const dpr = this.dpr;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#0d1117';
+    ctx.fillStyle = mapBackground();
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const comp = this.getComposite();

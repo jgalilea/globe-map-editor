@@ -42,6 +42,7 @@ import { gifPlan } from './gif-plan';
 import type { Pixels, WandOptions } from './wand';
 import { icon, withIcon, type IconName } from './icons';
 import { menuButton } from './menu';
+import { THEMES, getTheme, onThemeChange, setTheme, type Theme } from './theme';
 import { BASIC_FONTS, GOOGLE_FONT_GROUPS, cleanFamily, googleFamily, googleFontValue, loadGoogleFont } from './fonts';
 import { MARKER_GROUPS, markerSvg } from './map-icons';
 import { loadState, saveState } from './storage';
@@ -782,7 +783,7 @@ export class App implements EditorHost {
         projectInput,
       ),
       h('div', { class: 'topbar-center' }, this.els.tools, h('div', { class: 'segmented history' }, this.els.undo, this.els.redo)),
-      h('div', { class: 'topbar-end' }, exportMenu, this.buildLanguageMenu(), helpButton),
+      h('div', { class: 'topbar-end' }, exportMenu, this.buildThemeMenu(), this.buildLanguageMenu(), helpButton),
     );
 
     // Viewport
@@ -951,6 +952,22 @@ export class App implements EditorHost {
 
   openHelp(): void {
     (this.els.helpDialog as HTMLDialogElement).showModal();
+  }
+
+  /** Light, dark or automatic (the system's) colours. The button shows the current choice. */
+  private buildThemeMenu(): HTMLElement {
+    const ICON: Record<Theme, IconName> = { auto: 'brightness-auto', light: 'sun', dark: 'moon' };
+    const LABEL: Record<Theme, string> = { auto: t('Automático'), light: t('Claro'), dark: t('Oscuro') };
+    const button = menuButton(
+      [icon(ICON[getTheme()], 18)],
+      () => THEMES.map((th) => ({ label: LABEL[th], icon: th === getTheme() ? 'check' : undefined, testid: `theme-${th}`, onSelect: () => setTheme(th) })),
+      { testid: 'theme', title: t('Tema: claro, oscuro o automático'), class: 'theme' },
+    );
+    onThemeChange(() => {
+      button.querySelector('svg:not(.caret)')?.replaceWith(icon(ICON[getTheme()], 18));
+      this.flat.requestRender();
+    });
+    return button;
   }
 
   /** Interface language menu. Changing it keeps the work (autosave) and reloads the page. */

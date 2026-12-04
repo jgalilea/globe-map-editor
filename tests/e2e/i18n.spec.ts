@@ -37,7 +37,7 @@ test('la interfaz entera en inglés', async ({ browser }) => {
   };
   await check('start');
   // Every menu, the Planet tab with all its sections open, and the help.
-  for (const menu of ['file-menu', 'export-menu', 'add-layer', 'language']) {
+  for (const menu of ['file-menu', 'export-menu', 'add-layer', 'theme', 'language']) {
     await page.getByTestId(menu).click();
     await check(menu);
     await page.keyboard.press('Escape');

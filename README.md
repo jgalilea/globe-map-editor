@@ -44,7 +44,7 @@ Open **<https://jgalilea.github.io/globe-map-editor/>**. There is nothing to ins
 
 ## The screen
 
-- **Top bar**: the world's name, the **File** menu and **Upload map** on the left; the tools, undo and redo in the middle; the **Export** menu, the language and **Help** (?) on the right.
+- **Top bar**: the world's name, the **File** menu and **Upload map** on the left; the tools, undo and redo in the middle; the **Export** menu, the theme, the language and **Help** (?) on the right.
 - **Left panel**: the layers and what each one holds.
 - **Map**: the **Flat** / **Globe** switch at the top left, with the options of the current tool below it (the name type, or the wand's tolerance); the map **Centre** and the button that fits the view at the top right; a one-line hint at the bottom.
 - **Right panel**, in two tabs:
@@ -179,6 +179,10 @@ A language change also translates:
 - The text drawn on the map (scale, distances, durations).
 - The number format (1,234.5 / 1.234,5).
 - The default names (the world's name, the layers…), until you rename them.
+
+## Light and dark theme
+
+The theme menu in the top bar (sun icon) offers **Automatic**, **Light** and **Dark**. Automatic is the default: it follows the light or dark setting of your device, and changes with it. A light or dark choice is remembered in this browser. The globe's space background is a setting of the globe (Planet tab), the same in both themes.
 
 ## Offline use
 

@@ -123,3 +123,46 @@ test('las capas: añadir desde el menú y acciones al pasar el ratón', async ({
   await first.getByTestId('layer-visible').uncheck();
   await expect(first).toHaveClass(/hidden-layer/);
 });
+
+test('el tema es automático por defecto y se puede fijar claro u oscuro', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await openApp(page);
+  const html = page.locator('html');
+  const body = page.locator('body');
+  /** Colour of the flat view's canvas outside the map (top-left corner). */
+  const mapBackground = () =>
+    page.evaluate(() => {
+      const c = document.querySelector('[data-testid="flat-view"] canvas') as HTMLCanvasElement;
+      return Array.from(c.getContext('2d')!.getImageData(1, 1, 1, 1).data.slice(0, 3));
+    });
+  // Automatic: the system's light colours, with nothing saved.
+  await expect(html).not.toHaveAttribute('data-theme');
+  await expect(body).toHaveCSS('background-color', 'rgb(238, 241, 246)');
+  await expect(page.getByTestId('theme').locator('svg[data-icon="brightness-auto"]')).toHaveCount(1);
+  // And it follows the system when it changes.
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(body).toHaveCSS('background-color', 'rgb(11, 15, 23)');
+  await expect.poll(mapBackground).toEqual([13, 17, 23]);
+  // Light chosen: stays light on a dark system, after reloading too.
+  await page.getByTestId('theme').click();
+  await expect(page.getByTestId('theme-list').getByRole('menuitem')).toHaveText(['Automático', 'Claro', 'Oscuro']);
+  await page.getByTestId('theme-light').click();
+  await expect(html).toHaveAttribute('data-theme', 'light');
+  await expect(body).toHaveCSS('background-color', 'rgb(238, 241, 246)');
+  await expect.poll(mapBackground).toEqual([227, 232, 240]);
+  await page.reload();
+  await page.waitForFunction(() => (window as any).__app?.isReady);
+  await expect(html).toHaveAttribute('data-theme', 'light');
+  await expect(page.getByTestId('theme').locator('svg[data-icon="sun"]')).toHaveCount(1);
+  // Dark chosen on a light system.
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.getByTestId('theme').click();
+  await page.getByTestId('theme-dark').click();
+  await expect(body).toHaveCSS('background-color', 'rgb(11, 15, 23)');
+  // Back to automatic: nothing saved, the system's colours again.
+  await page.getByTestId('theme').click();
+  await page.getByTestId('theme-auto').click();
+  await expect(html).not.toHaveAttribute('data-theme');
+  await expect(body).toHaveCSS('background-color', 'rgb(238, 241, 246)');
+  expect(await page.evaluate(() => localStorage.getItem('globe-map-editor-theme'))).toBeNull();
+});

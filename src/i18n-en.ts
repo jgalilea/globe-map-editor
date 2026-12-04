@@ -408,4 +408,8 @@ export const EN: Record<string, string> = {
   'Tu trabajo se guarda solo en este navegador. Usa Archivo → Guardar proyecto para tener una copia, y Exportar para descargar imágenes o un GIF.': 'Your work is saved automatically in this browser. Use File → Save project to keep a copy, and Export to download images or a GIF.',
   'Gestos': 'Gestures',
   'Atajos de teclado': 'Keyboard shortcuts',
+  'Tema: claro, oscuro o automático': 'Theme: light, dark or automatic',
+  Automático: 'Automatic',
+  Claro: 'Light',
+  Oscuro: 'Dark',
 };

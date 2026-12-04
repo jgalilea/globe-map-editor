@@ -1,10 +1,12 @@
 import { getLang } from './i18n';
+import { applyTheme } from './theme';
 import './style.css';
 import { App } from './app';
 
 declare const __STANDALONE__: boolean;
 
 document.documentElement.lang = getLang();
+applyTheme();
 const app = new App(document.getElementById('app')!);
 // Exposed for debugging and end-to-end tests (they wait for `app.isReady`).
 (window as unknown as { __app: App }).__app = app;
