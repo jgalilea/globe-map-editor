@@ -249,3 +249,31 @@ describe('copiar estilo', () => {
     expect(JSON.stringify(r)).toBe(before);
   });
 });
+
+describe('proyecto malicioso o corrupto', () => {
+  it('se recorta deprisa: 50 000 puntos y textos de 100 000 caracteres', async () => {
+    const { parseProjectFile } = await import('../../src/model');
+    const huge = Array.from({ length: 50_000 }, (_, i) => ({ u: 0.1 + (0.8 * i) / 50_000, v: 0.5 + 0.2 * Math.sin(i / 500) }));
+    const text = JSON.stringify({
+      app: 'globe-map-editor',
+      image: null,
+      seed: 3,
+      project: {
+        name: 'x'.repeat(100_000),
+        layers: [
+          { type: 'labels', items: [{ kind: 'label', u: 0.5, v: 0.5, text: 'y'.repeat(100_000), size: 1e9, spacing: 1e9 }] },
+          { type: 'routes', items: Array.from({ length: 20 }, () => ({ kind: 'route', points: huge, width: 1e9 })) },
+        ],
+        settings: { radiusKm: 1e300 },
+      },
+    });
+    const t0 = performance.now();
+    const file = parseProjectFile(text);
+    const ms = performance.now() - t0;
+    const routes = file.project.layers.find((l) => l.type === 'routes')!.items as Array<{ points: unknown[] }>;
+    expect(routes.every((r) => r.points.length <= 5000)).toBe(true);
+    expect(file.project.name.length).toBeLessThanOrEqual(200);
+    // A million points in (about 40 MB of JSON): ~0.4 s when written; the limit leaves room for slow CI.
+    expect(ms).toBeLessThan(3000);
+  });
+});
