@@ -123,6 +123,32 @@ test.describe('móvil', () => {
     await touch(cdp, 'touchEnd', []);
     expect(await appState<number>(page, 'app.project.layers[2].items[0].points.length')).toBe(2);
   });
+
+  test('el globo dibuja menos píxeles y gira con un dedo', async ({ page }) => {
+    await openOn(page);
+    await page.getByTestId('view-globe').click();
+    await expect(page.getByTestId('globe-canvas')).toBeVisible();
+    // A 2.6× screen: the globe draws at 1.5× and its overlay at 2×, so the spin stays smooth.
+    const sizes = await page.evaluate(() => {
+      const g = (window as any).__app.globe;
+      return { ratio: g.renderer.getPixelRatio(), css: g.element.clientWidth, overlay: g.overlayCanvas.width };
+    });
+    expect(sizes.ratio).toBe(1.5);
+    expect(sizes.overlay).toBe(Math.round(sizes.css * 2));
+    // No blur behind the buttons over the map: it would be redone on every frame.
+    await expect(page.locator('.view-switch')).toHaveCSS('backdrop-filter', 'none');
+    // One finger turns the planet (the camera moves round it) and adds nothing to the map.
+    const box = (await page.getByTestId('globe-view').boundingBox())!;
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
+    const before = await appState<number>(page, 'app.globe.camera.position.x');
+    const cdp = await page.context().newCDPSession(page);
+    await touch(cdp, 'touchStart', [{ x: cx - 60, y: cy }]);
+    for (let i = 1; i <= 6; i++) await touch(cdp, 'touchMove', [{ x: cx - 60 + i * 20, y: cy }]);
+    await touch(cdp, 'touchEnd', []);
+    await expect.poll(() => appState<number>(page, 'app.globe.camera.position.x')).toBeLessThan(before - 0.2);
+    expect(await appState<number>(page, 'app.project.layers.reduce((n, l) => n + l.items.length, 0)')).toBe(0);
+  });
 });
 
 test.describe('tablet', () => {

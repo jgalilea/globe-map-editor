@@ -279,9 +279,12 @@ test.describe('globo', () => {
     const l = await appState<any>(page, 'app.project.layers[3].items[0]');
     expect(l.u).toBeCloseTo(0.5, 2);
     expect(l.v).toBeCloseTo(0.5, 2);
-    // The globe renders something other than the background.
+    // The globe renders something other than the background. The canvas keeps no copy of its
+    // frame (no preserveDrawingBuffer), so it is drawn and read in the same task.
     const lit = await page.evaluate(() => {
-      const c = (window as any).__app.globe.renderer.domElement as HTMLCanvasElement;
+      const globe = (window as any).__app.globe;
+      globe.renderNow();
+      const c = globe.renderer.domElement as HTMLCanvasElement;
       const t = document.createElement('canvas');
       t.width = c.width;
       t.height = c.height;

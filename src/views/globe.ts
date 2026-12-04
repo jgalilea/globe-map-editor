@@ -41,6 +41,18 @@ export function defaultGlobeSettings(): GlobeSettings {
 /** Initial spin so that longitude 0 (map centre) faces the camera. */
 export const BASE_SPIN = -Math.PI / 2;
 
+/**
+ * Pixels drawn per CSS pixel. Phones and tablets have dense screens (2–3×) but modest GPUs:
+ * 1.5× keeps the globe turning smoothly and still looks sharp. Desktops go up to 2×.
+ */
+function globePixelRatio(): number {
+  const max = window.matchMedia('(pointer: coarse)').matches ? 1.5 : 2;
+  return Math.min(max, window.devicePixelRatio || 1);
+}
+
+/** The planet in its own space: the ray is intersected with it exactly. */
+const UNIT_SPHERE = new THREE.Sphere(new THREE.Vector3(), 1);
+
 export interface GlobeScene {
   scene: THREE.Scene;
   tiltGroup: THREE.Group;
@@ -183,14 +195,20 @@ export class GlobeView implements MapView {
   private overlayCanvas: HTMLCanvasElement;
   private overlayCtx: CanvasRenderingContext2D;
   private raycaster = new THREE.Raycaster();
+  private toSphere = new THREE.Matrix4();
   private active = false;
   private frame = 0;
+  /** Timestamp of the last frame drawn while animating; 0 when the loop is stopped. */
   private last = 0;
+  /** Scale of the 2D overlay (marks, compass, selection): 2× at most, as it is redrawn every frame. */
+  private overlayScale = 1;
 
   constructor(container: HTMLElement, composite: HTMLCanvasElement, private overlay: OverlayDrawer) {
     this.element = container;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    // No preserveDrawingBuffer: it costs a copy of every frame on phone GPUs, and snapshot()
+    // reads the canvas right after drawing it, which works without it.
+    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer.setPixelRatio(globePixelRatio());
     this.renderer.domElement.className = 'view-canvas';
     this.renderer.domElement.dataset.testid = 'globe-canvas';
     container.appendChild(this.renderer.domElement);
@@ -244,12 +262,14 @@ export class GlobeView implements MapView {
   private resize(): void {
     const w = Math.max(1, this.element.clientWidth);
     const h = Math.max(1, this.element.clientHeight);
+    // The screen density can change (browser zoom, another monitor).
+    this.renderer.setPixelRatio(globePixelRatio());
     this.renderer.setSize(w, h, false);
     this.renderer.domElement.style.width = `${w}px`;
     this.renderer.domElement.style.height = `${h}px`;
-    const dpr = window.devicePixelRatio || 1;
-    this.overlayCanvas.width = Math.round(w * dpr);
-    this.overlayCanvas.height = Math.round(h * dpr);
+    this.overlayScale = Math.min(2, window.devicePixelRatio || 1);
+    this.overlayCanvas.width = Math.round(w * this.overlayScale);
+    this.overlayCanvas.height = Math.round(h * this.overlayScale);
     this.overlayCanvas.style.width = `${w}px`;
     this.overlayCanvas.style.height = `${h}px`;
     this.camera.aspect = w / h;
@@ -273,30 +293,33 @@ export class GlobeView implements MapView {
     } else if (this.frame) {
       cancelAnimationFrame(this.frame);
       this.frame = 0;
+      this.last = 0;
     }
   }
 
   private interacting = false;
 
-  private loop = (): void => {
+  private loop = (time: number): void => {
     this.frame = 0;
     if (!this.active) return;
-    const now = performance.now();
-    const dt = Math.min(0.1, (now - this.last) / 1000);
-    this.last = now;
+    // Steps measured with the frame's own timestamp, not with the moment this code happens to run:
+    // every frame then turns the planet by an even amount, and the spin does not judder.
+    const dt = this.last ? Math.min(0.1, Math.max(0, time - this.last) / 1000) : 0;
+    this.last = time;
     if (this.settings.autoRotate) this.globe.spinGroup.rotation.y += this.settings.spinSpeed * DEG * dt;
     const moving = this.controls.update(); // true while damping is still easing the camera
     this.renderNow();
     if (this.settings.autoRotate || moving || this.interacting) this.frame = requestAnimationFrame(this.loop);
+    else this.last = 0;
   };
 
   renderNow(): void {
     this.renderer.render(this.globe.scene, this.camera);
     const ctx = this.overlayCtx;
-    const dpr = window.devicePixelRatio || 1;
+    const k = this.overlayScale;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.overlayCanvas.width, this.overlayCanvas.height);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.setTransform(k, 0, 0, k, 0, 0);
     if (this.settings.showNorth) this.drawNorth(ctx);
     this.overlay(ctx, this);
   }
@@ -382,7 +405,6 @@ export class GlobeView implements MapView {
 
   requestRender(): void {
     if (!this.active || this.frame) return;
-    this.last = performance.now();
     this.frame = requestAnimationFrame(this.loop);
   }
 
@@ -400,10 +422,13 @@ export class GlobeView implements MapView {
     const h = this.element.clientHeight;
     const ndc = new THREE.Vector2((x / w) * 2 - 1, -(y / h) * 2 + 1);
     this.raycaster.setFromCamera(ndc, this.camera);
-    const hit = this.raycaster.intersectObject(this.globe.sphere, false)[0];
-    if (!hit) return null;
-    const local = this.globe.sphere.worldToLocal(hit.point.clone());
-    return sphereToUV(local.x, local.y, local.z);
+    // Runs on every pointer move: an exact unit sphere instead of testing the mesh's ~24,000
+    // triangles, which took milliseconds on a phone.
+    const sphere = this.globe.sphere;
+    sphere.updateWorldMatrix(true, false);
+    const ray = this.raycaster.ray.clone().applyMatrix4(this.toSphere.copy(sphere.matrixWorld).invert());
+    const hit = ray.intersectSphere(UNIT_SPHERE, new THREE.Vector3());
+    return hit ? sphereToUV(hit.x, hit.y, hit.z) : null;
   }
 
   copies(): number[] {

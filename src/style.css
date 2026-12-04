@@ -1729,3 +1729,12 @@ button.floating:hover:not(:disabled) {
     padding-right: 4px;
   }
 }
+
+/* Touch screens: no blur behind the controls over the map. Over a turning globe it is redone on
+   every frame, which phones notice, and the 86 % opaque background looks almost the same. */
+@media (hover: none) {
+  .floating,
+  .drawer-button {
+    backdrop-filter: none;
+  }
+}
