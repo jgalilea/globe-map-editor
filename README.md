@@ -158,6 +158,7 @@ On narrow screens (a phone, or a tablet in portrait):
 - The layers and properties panels open as drawers, from the buttons at the top left and top right of the map.
 - On a phone, **Upload map** moves into the **File** menu.
 - In portrait, the flat map fills the height; drag sideways to see the rest.
+- In portrait, the globe fits the width of the screen, as it fits the height on a wide one.
 
 While you draw, **Finish**, **Last point** and **Cancel** buttons appear. They stand in for Enter, removing the last point and Esc.
 

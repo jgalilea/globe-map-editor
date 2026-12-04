@@ -124,6 +124,27 @@ test.describe('móvil', () => {
     expect(await appState<number>(page, 'app.project.layers[2].items[0].points.length')).toBe(2);
   });
 
+  test('en vertical el globo cabe entero a lo ancho', async ({ page }) => {
+    await openOn(page);
+    await page.getByTestId('view-globe').click();
+    const fit = () =>
+      page.evaluate(() => {
+        const g = (window as any).__app.globe;
+        const cam = g.camera;
+        const half = ((cam.fov / 2) * Math.PI) / 180;
+        const across = Math.atan(Math.tan(half) * cam.aspect);
+        // How many globe radii fit from the centre to each side of the view.
+        return { aspect: cam.aspect, fov: cam.fov, radii: Math.sin(across) * cam.position.distanceTo(g.controls.target) };
+      });
+    const tall = await fit();
+    expect(tall.aspect).toBeLessThan(1);
+    expect(tall.fov).toBeGreaterThan(35);
+    expect(tall.radii).toBeGreaterThan(1.05);
+    // On its side the phone is wide: the usual 35°.
+    await page.setViewportSize({ width: 915, height: 412 });
+    await expect.poll(async () => (await fit()).fov).toBe(35);
+  });
+
   test('el globo dibuja menos píxeles y gira con un dedo', async ({ page }) => {
     await openOn(page);
     await page.getByTestId('view-globe').click();

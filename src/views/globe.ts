@@ -210,6 +210,20 @@ export function buildGlobeScene(texture: THREE.Texture, camera: THREE.Camera): G
   };
 }
 
+/** Vertical field of view of the globe camera on a wide view. */
+const GLOBE_FOV = 35;
+
+/**
+ * Field of view for a view of this shape. On a tall view (a phone in portrait) the 35° go
+ * across instead of up and down, so the globe fits the width as it fits the height of a wide
+ * view, at the same zoom.
+ */
+export function fitFov(aspect: number): number {
+  if (aspect >= 1) return GLOBE_FOV;
+  const half = (GLOBE_FOV / 2) * (Math.PI / 180);
+  return (2 * Math.atan(Math.tan(half) / aspect) * 180) / Math.PI;
+}
+
 export class GlobeView implements MapView {
   readonly kind = 'globe' as const;
   readonly element: HTMLElement;
@@ -245,7 +259,7 @@ export class GlobeView implements MapView {
     container.appendChild(this.overlayCanvas);
     this.overlayCtx = this.overlayCanvas.getContext('2d')!;
 
-    this.camera = new THREE.PerspectiveCamera(35, 1, 0.05, 200);
+    this.camera = new THREE.PerspectiveCamera(GLOBE_FOV, 1, 0.05, 200);
     this.camera.position.set(0, 0, 3.6);
 
     this.texture = new THREE.CanvasTexture(composite);
@@ -299,6 +313,7 @@ export class GlobeView implements MapView {
     this.overlayCanvas.style.width = `${w}px`;
     this.overlayCanvas.style.height = `${h}px`;
     this.camera.aspect = w / h;
+    this.camera.fov = fitFov(w / h);
     this.camera.updateProjectionMatrix();
     this.requestRender();
   }
