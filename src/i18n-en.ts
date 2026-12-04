@@ -547,4 +547,5 @@ export const EN: Record<string, string> = {
   'Copiar estilo': 'Copy style',
   'Pegar estilo (Ctrl+Alt+V)': 'Paste style (Ctrl+Alt+V)',
   'Pegar estilo': 'Paste style',
+  'Recientes': 'Recent',
 };

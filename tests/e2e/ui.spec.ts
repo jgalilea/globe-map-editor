@@ -216,3 +216,34 @@ test('el selector de color se abre dentro de la pantalla y aplica, confirma y de
   await expect(picker).toHaveCount(0);
   expect(await fill()).toBe('#d94841');
 });
+
+test('el selector de color recuerda los últimos colores elegidos (no los cancelados con Esc)', async ({ page }) => {
+  await openApp(page);
+  await drawPath(page, 'region', [[0.3, 0.3], [0.5, 0.3], [0.5, 0.5], [0.3, 0.5]]);
+  const input = page.locator('[data-pane="props"] .field-color input[type="color"]').first();
+  const picker = page.getByTestId('color-picker');
+  await input.click();
+  // Nothing chosen yet in this browser: no "Recent" row.
+  await expect(page.getByTestId('color-recent')).toHaveCount(0);
+  for (const c of ['#112233', '#445566']) {
+    await page.getByTestId('color-hex').fill(c);
+    await page.getByTestId('color-hex').press('Enter');
+    await expect(picker).toHaveCount(0);
+    await input.click();
+  }
+  // Given up with Esc: not remembered.
+  await page.getByTestId('color-hex').fill('#778899');
+  await page.keyboard.press('Escape');
+  await input.click();
+  const recent = page.getByTestId('recent-swatch');
+  expect(await recent.evaluateAll((els) => els.map((e) => e.getAttribute('title')))).toEqual(['#445566', '#112233']);
+  // One click gives it back, and it moves to the front.
+  await recent.nth(1).click();
+  await page.mouse.click(5, page.viewportSize()!.height - 5);
+  await expect(picker).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__app.project.layers[1].items[0].fill)).toBe('#112233');
+  // Kept across reloads (in this browser, not in the project).
+  await page.reload();
+  await page.waitForFunction(() => (window as any).__app?.isReady);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('globe-map-editor-recent-colors')!))).toEqual(['#112233', '#445566']);
+});

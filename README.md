@@ -110,6 +110,7 @@ To find an item, type part of its name in the **search box** above the layers (c
 - **Shift+click** adds an item to the selection or takes it out; **Shift+drag** on an empty spot selects everything inside a rectangle; **Ctrl+A** selects every item you can pick. In the layer list, Shift or Ctrl+click adds too.
 - With several selected, drag any of them to move them all, give them **one colour**, move them to another layer (if they are the same kind), or delete them together.
 - **Duplicate** (Ctrl+D) puts a copy next to the original. **Copy** (Ctrl+C), **cut** (Ctrl+X) and **paste** (Ctrl+V): with the pointer over the map the copies go there, keeping their shape; otherwise next to the originals.
+- The **colour picker** opens beside the colour box, with a hex code field, an eyedropper (in browsers that have one), quick colours and your **recent colours**: the last 8 you chose, kept in this browser.
 - **Copy style** (brush button, Ctrl+Alt+C) takes how an item looks: colours, sizes, font, symbol, line and fill. Select one or more items of the same kind and **Paste style** (Ctrl+Alt+V) gives it to them, keeping their own text, name and place. One undo takes the whole paste back.
 - On touch screens, the **Select several** button in the properties makes each tap add or remove an item, and dragging on an empty spot draws the rectangle. Duplicate and Copy are buttons there too, and Paste appears when nothing is selected.
 

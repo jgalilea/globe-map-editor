@@ -17,6 +17,29 @@ const SWATCHES = [
   '#6b4f12', '#4caf50', '#1f7a4d', '#2ec4b6', '#2e7dd7', '#1b4f8f', '#7b5cd6', '#d65db1',
 ];
 
+const RECENT_KEY = 'globe-map-editor-recent-colors';
+const RECENT_MAX = 8;
+
+/** The last colours chosen in the picker, newest first (kept in this browser). */
+export function recentColors(): string[] {
+  try {
+    const list = JSON.parse(globalThis.localStorage?.getItem(RECENT_KEY) ?? '[]');
+    return Array.isArray(list) ? list.filter((c): c is string => typeof c === 'string' && parseHex(c) === c).slice(0, RECENT_MAX) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function rememberColor(color: string): void {
+  const c = parseHex(color);
+  if (!c) return;
+  try {
+    globalThis.localStorage?.setItem(RECENT_KEY, JSON.stringify([c, ...recentColors().filter((x) => x !== c)].slice(0, RECENT_MAX)));
+  } catch {
+    // Storage full or blocked: the picker works without it.
+  }
+}
+
 export function hexToHsv(hex: string): HSV {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
   const n = m ? parseInt(m[1], 16) : 0;
@@ -91,7 +114,16 @@ export function openColorPicker(input: HTMLInputElement): void {
     );
   }
   tools.append(preview, hex);
-  const box = h('div', { class: 'color-picker', testid: 'color-picker', role: 'dialog', 'aria-label': t('Elegir color') }, area, hue, tools, swatches);
+  const recent = recentColors();
+  const recentRow = recent.length
+    ? h(
+        'div',
+        { class: 'cp-recent', testid: 'color-recent' },
+        h('span', { class: 'cp-label', text: t('Recientes') }),
+        h('div', { class: 'cp-swatches' }, ...recent.map((c) => h('button', { class: 'cp-swatch', type: 'button', title: c, 'aria-label': c, style: `background:${c}`, testid: 'recent-swatch', onclick: () => set(hexToHsv(c), true) }))),
+      )
+    : '';
+  const box = h('div', { class: 'color-picker', testid: 'color-picker', role: 'dialog', 'aria-label': t('Elegir color') }, area, hue, tools, recentRow, swatches);
 
   const paint = (typing = false) => {
     const color = hsvToHex(hsv);
@@ -184,6 +216,8 @@ export function openColorPicker(input: HTMLInputElement): void {
     if (current?.close !== close) return;
     current = null;
     if (commit) set(hsv, true);
+    // A colour that stayed (not given up with Esc) is offered again next time.
+    if (commit && input.value !== start) rememberColor(input.value);
     box.remove();
     document.removeEventListener('pointerdown', outside, true);
     document.removeEventListener('keydown', keys, true);

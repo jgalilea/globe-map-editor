@@ -2027,6 +2027,19 @@ button.floating:hover:not(:disabled) {
   gap: 5px;
 }
 
+.cp-recent {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.cp-label {
+  font-size: 11px;
+  color: var(--muted);
+}
+
 .cp-swatch {
   aspect-ratio: 1;
   min-width: 0;
