@@ -189,9 +189,52 @@ export interface Settings {
   gridLabels: boolean;
   /** Part of the map last chosen for "Export → Area of the map", or null. */
   exportArea: MapArea | null;
+  title: TitleSettings;
+  legend: LegendSettings;
 }
 
 export const GRID_STEPS = [5, 10, 15, 20, 30, 45] as const;
+
+export type FrameStyle = 'none' | 'simple' | 'double';
+export const FRAME_STYLES = ['none', 'simple', 'double'] as const;
+
+/**
+ * The map's title box, in the exports and over the flat map. `x`, `y`: where its middle goes,
+ * as a fraction of the picture (0–1).
+ */
+export interface TitleSettings {
+  show: boolean;
+  /** Empty: the project's name. */
+  text: string;
+  subtitle: string;
+  font: string;
+  /** Size multiplier (1 = a 34 px title on a 2048 px wide picture). */
+  size: number;
+  color: string;
+  background: string;
+  /** 0 = no box behind the text. */
+  backgroundOpacity: number;
+  frame: FrameStyle;
+  x: number;
+  y: number;
+}
+
+/** What the user changed of an automatic legend entry. */
+export interface LegendEntryOverride {
+  hidden?: boolean;
+  text?: string;
+}
+
+/** The legend box: one entry per symbol, route style and region colour used on the map. */
+export interface LegendSettings {
+  show: boolean;
+  title: string;
+  size: number;
+  x: number;
+  y: number;
+  /** By entry key (see legendEntries). */
+  entries: Record<string, LegendEntryOverride>;
+}
 
 export const SCALE_POSITIONS = ['bottom-left', 'bottom-right', 'top-left', 'top-right'] as const;
 
@@ -239,7 +282,17 @@ export function defaultSettings(): Settings {
     gridOpacity: 0.45,
     gridLabels: true,
     exportArea: null,
+    title: defaultTitle(),
+    legend: defaultLegend(),
   };
+}
+
+export function defaultTitle(): TitleSettings {
+  return { show: false, text: '', subtitle: '', font: 'Georgia, serif', size: 1, color: '#3b2a17', background: '#f3e6c4', backgroundOpacity: 0.9, frame: 'double', x: 0.5, y: 0.08 };
+}
+
+export function defaultLegend(): LegendSettings {
+  return { show: false, title: t('Leyenda'), size: 1, x: 0.88, y: 0.78, entries: {} };
 }
 
 export function createLayer(type: LayerType, name?: string): Layer {
@@ -576,6 +629,49 @@ function parseOffset(raw: unknown): UV | undefined {
   return { u: Math.max(-1, Math.min(1, u)), v: Math.max(-1, Math.min(1, v)) };
 }
 
+const unit01 = (x: unknown, d: number) => rng(x, d, 0, 1);
+
+function parseTitle(raw: unknown): TitleSettings {
+  const d = defaultTitle();
+  if (!isObj(raw)) return d;
+  return {
+    show: bool(raw.show, d.show),
+    text: str(raw.text, d.text),
+    subtitle: str(raw.subtitle, d.subtitle),
+    font: str(raw.font, d.font, LIMITS.short),
+    size: rng(raw.size, d.size, 0.2, 5),
+    color: str(raw.color, d.color, LIMITS.short),
+    background: str(raw.background, d.background, LIMITS.short),
+    backgroundOpacity: unit01(raw.backgroundOpacity, d.backgroundOpacity),
+    frame: oneOf(raw.frame, FRAME_STYLES, d.frame),
+    x: unit01(raw.x, d.x),
+    y: unit01(raw.y, d.y),
+  };
+}
+
+function parseLegend(raw: unknown): LegendSettings {
+  const d = defaultLegend();
+  if (!isObj(raw)) return d;
+  const entries: Record<string, LegendEntryOverride> = {};
+  if (isObj(raw.entries)) {
+    for (const [key, v] of Object.entries(raw.entries).slice(0, 500)) {
+      if (!isObj(v) || key.length > LIMITS.name) continue;
+      const e: LegendEntryOverride = {};
+      if (v.hidden === true) e.hidden = true;
+      if (typeof v.text === 'string') e.text = v.text.slice(0, LIMITS.name);
+      if (e.hidden || e.text !== undefined) entries[key] = e;
+    }
+  }
+  return {
+    show: bool(raw.show, d.show),
+    title: str(raw.title, d.title),
+    size: rng(raw.size, d.size, 0.2, 5),
+    x: unit01(raw.x, d.x),
+    y: unit01(raw.y, d.y),
+    entries,
+  };
+}
+
 /** An export area: u0 in [0, 1), up to a whole map width and height, never empty. */
 export function parseArea(raw: unknown): MapArea | null {
   if (!isObj(raw)) return null;
@@ -634,6 +730,8 @@ export function parseProject(input: unknown): Project {
       gridOpacity: Math.min(1, Math.max(0.05, num(s.gridOpacity, d.gridOpacity))),
       gridLabels: bool(s.gridLabels, d.gridLabels),
       exportArea: parseArea(s.exportArea),
+      title: parseTitle(s.title),
+      legend: parseLegend(s.legend),
     },
   };
 }

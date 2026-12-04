@@ -88,7 +88,7 @@ export async function menuAction(page: Page, id: string): Promise<void> {
 }
 
 /** Shows the right panel's Planet tab and, if given, opens one of its sections. */
-export async function planetPanel(page: Page, section?: 'Escala y unidades' | 'Globo' | 'Animación GIF'): Promise<void> {
+export async function planetPanel(page: Page, section?: 'Escala y unidades' | 'Cuadrícula' | 'Título y leyenda' | 'Globo' | 'Animación GIF'): Promise<void> {
   await page.getByTestId('tab-planet').click();
   if (!section) return;
   const summary = page.locator('[data-pane="planet"] summary', { hasText: section });

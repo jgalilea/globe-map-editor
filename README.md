@@ -116,6 +116,10 @@ To find an item, type part of its name in the **search box** above the layers (c
 
 In **Planet → Grid**, turn on lines of longitude and latitude every 5°, 10°, 15°, 20°, 30° or 45°, with their degrees written along the equator and the prime meridian. The equator and the prime meridian are drawn a little thicker. Choose the colour and opacity. The grid is part of the map: it shows on the flat map and the globe, and in the PNG and GIF exports.
 
+### Title and legend
+
+In **Planet → Title and legend**, add a title box (the project's name, or your own text, with a subtitle) and a legend. The legend fills itself in from the map: one entry per symbol (named after its name type, such as Capital or City, or the symbol), per route style and per region colour; several routes or regions sharing a style take their layer's name. Hide an entry or rename it in the list. Both boxes share a font, size, colours and a frame (none, simple or double), and they appear in the PNG, SVG and area exports and over the flat map, where you drag them into place. They are not drawn on the globe.
+
 ### Scale and measuring
 
 Scale and units are in the **Planet** tab. **Planet radius**:

@@ -3,7 +3,7 @@ import gifencLicense from '../node_modules/gifenc/LICENSE.md?raw';
 import tablerLicense from '../node_modules/@tabler/icons/LICENSE?raw';
 import { LANGS, getLang, setLang, t, translateDefault, type Lang } from './i18n';
 import { Editor, itemsBounds, type EditorHost, type Tool } from './editor';
-import type { UV } from './geo';
+import type { UV, XY } from './geo';
 import { pathLength, polygonArea, uvToLatLon } from './geo';
 import { History } from './history';
 import type { Item, LabelItem, Layer, Marker, LayerType, Project, RegionItem, RouteItem } from './model';
@@ -14,7 +14,11 @@ import {
   LAYER_TYPE_NAMES,
   createLayer,
   createProject,
+  defaultLegend,
   defaultSettings,
+  defaultTitle,
+  type LegendSettings,
+  type TitleSettings,
   GRID_STEPS,
   newLabel,
   newRegion,
@@ -33,7 +37,7 @@ import {
   type LabelPreset,
 } from './model';
 import { generatePlanetCanvas } from './procedural';
-import { areaHeight, renderComposite, type MapArea } from './render';
+import { areaHeight, decorationBoxes, legendEntries, renderComposite, type Frame, type MapArea } from './render';
 import { renderMapSvg } from './svg-export';
 import { buildForm, download, h, slugify, type CustomControl, type FieldDef } from './dom';
 import { TRAVEL_MODES, formatArea, formatDistance, formatDuration, formatNumber, resolveUnit, travelDays } from './units';
@@ -224,6 +228,17 @@ export class App implements EditorHost {
     this.refreshLayers();
     this.refreshInfo();
     this.refreshToolbar();
+    // New symbols, route styles or region colours: the legend's list of entries changes.
+    if (this.project.settings.legend.show && this.legendKeys() !== this.shownLegendKeys) this.refreshDecorations();
+  }
+
+  /** The legend entries listed in the panel, to rebuild it only when they change. */
+  private shownLegendKeys = '';
+
+  private legendKeys(): string {
+    return legendEntries(this.project)
+      .map((e) => e.key)
+      .join('|');
   }
 
   selectionChanged(): void {
@@ -369,10 +384,11 @@ export class App implements EditorHost {
 
   /** Downloads the Google fonts used by labels and regions, and redraws the map when each arrives. */
   private loadLabelFonts(): void {
-    for (const layer of this.project.layers) {
-      for (const item of layer.items) {
-        if (item.kind === 'route') continue;
-        const fam = googleFamily(item.font);
+    const fonts = this.project.layers.flatMap((l) => l.items).flatMap((i) => (i.kind === 'route' ? [] : [i.font]));
+    if (this.project.settings.title.show || this.project.settings.legend.show) fonts.push(this.project.settings.title.font);
+    {
+      for (const font of fonts) {
+        const fam = googleFamily(font);
         if (!fam || this.requestedFonts.has(fam)) continue;
         this.requestedFonts.add(fam);
         void loadGoogleFont(fam).then((ok) => {
@@ -1040,6 +1056,7 @@ export class App implements EditorHost {
       { class: 'tab-pane', role: 'tabpanel', 'data-pane': 'planet', hidden: true },
       panel(t('Escala y unidades'), true, this.els.scale),
       panel(t('Cuadrícula'), false, this.els.grid),
+      (this.els.decorPanel = panel(t('Título y leyenda'), false, (this.els.decor = h('div', { testid: 'decor-settings' })))),
       panel(t('Globo'), false, this.els.globeSettings),
       this.els.gifPanel,
     );
@@ -1348,6 +1365,7 @@ export class App implements EditorHost {
     this.refreshMeasure();
     this.refreshScale();
     this.refreshGrid();
+    this.refreshDecorations();
     this.refreshGlobeSettings();
     this.refreshGif();
     this.redrawOverlay();
@@ -1675,9 +1693,9 @@ export class App implements EditorHost {
    * Font menu: basic fonts, a selection of Google Fonts and "another Google font…" where any
    * family name can be typed. Google fonts are downloaded before they are applied.
    */
-  private fontControl(value: string, set: (value: unknown, commit: boolean) => void): CustomControl {
+  private fontControl(value: string, set: (value: unknown, commit: boolean) => void, testid = 'label-font'): CustomControl {
     const OTHER = '__other__';
-    const select = h('select', { testid: 'label-font' });
+    const select = h('select', { testid });
     const basic = h('optgroup', { label: t('Básicas (sin descarga)') });
     for (const f of BASIC_FONTS) basic.append(h('option', { value: f.value, text: f.name }));
     select.append(basic);
@@ -2088,6 +2106,122 @@ export class App implements EditorHost {
         { defaults: defaultSettings, id: 'grid' },
       ),
     );
+  }
+
+  /** The title and legend boxes (exports and flat map): what they say and how they look. */
+  refreshDecorations(): void {
+    const box = this.els.decor;
+    if (!box) return;
+    box.replaceChildren();
+    const st = this.project.settings;
+    const titleFields: FieldDef<TitleSettings>[] = [{ key: 'show', label: t('Mostrar título'), type: 'checkbox', testid: 'title-show' }];
+    if (st.title.show) {
+      titleFields.push(
+        { key: 'text', label: t('Título'), type: 'text', testid: 'title-text', title: t('Vacío: el nombre del proyecto') },
+        { key: 'subtitle', label: t('Subtítulo'), type: 'text', testid: 'title-subtitle' },
+      );
+    }
+    // The look is shared by both boxes.
+    if (st.title.show || st.legend.show) {
+      titleFields.push(
+        { key: 'font', label: t('Fuente'), type: 'custom', custom: (value, set) => this.fontControl(String(value), set, 'title-font') },
+        { key: 'size', label: t('Tamaño'), type: 'range', min: 0.3, max: 3, step: 0.05, testid: 'title-size' },
+        { key: 'color', label: t('Color'), type: 'color', testid: 'title-color' },
+        { key: 'background', label: t('Fondo'), type: 'color' },
+        { key: 'backgroundOpacity', label: t('Opacidad fondo'), type: 'range', min: 0, max: 1, step: 0.05 },
+        { key: 'frame', label: t('Marco'), type: 'select', options: [['none', t('Ninguno')], ['simple', t('Simple')], ['double', t('Doble')]], testid: 'title-frame' },
+      );
+    }
+    const legendFields: FieldDef<LegendSettings>[] = [{ key: 'show', label: t('Mostrar leyenda'), type: 'checkbox', testid: 'legend-show' }];
+    if (st.legend.show) {
+      legendFields.push(
+        { key: 'title', label: t('Encabezado'), type: 'text', testid: 'legend-title' },
+        { key: 'size', label: t('Tamaño leyenda'), type: 'range', min: 0.3, max: 3, step: 0.05, testid: 'legend-size' },
+      );
+    }
+    const form = <T extends object>(obj: T, fields: FieldDef<T>[], id: string, defaults: () => T) =>
+      buildForm(
+        obj,
+        fields,
+        () => this.redrawDecorations(),
+        (key) => {
+          this.commit();
+          if (key === 'show') this.refreshDecorations();
+        },
+        { defaults, id },
+      );
+    box.append(form(st.title, titleFields, 'title', defaultTitle));
+    box.append(form(st.legend, legendFields, 'legend', defaultLegend));
+    if (st.legend.show) box.append(this.legendEntriesList());
+    this.shownLegendKeys = this.legendKeys();
+    box.append(h('p', { class: 'muted small', text: t('Salen en las imágenes exportadas y sobre el mapa plano, donde se pueden arrastrar.') }));
+  }
+
+  /** The automatic legend entries: show or hide each, and change its text. */
+  private legendEntriesList(): HTMLElement {
+    const entries = legendEntries(this.project);
+    const overrides = this.project.settings.legend.entries;
+    const list = h('div', { class: 'legend-entries', testid: 'legend-entries' });
+    if (!entries.length) {
+      list.append(h('p', { class: 'muted small', text: t('La leyenda está vacía: aparecen los símbolos, rutas y regiones del mapa.') }));
+      return list;
+    }
+    for (const e of entries) {
+      // Only what the user changed is kept (an entry back to its defaults is dropped).
+      const update = (change: { hidden?: boolean; text?: string }) => {
+        const o = { ...overrides[e.key], ...change };
+        if (!o.hidden) delete o.hidden;
+        if (!o.text) delete o.text;
+        if (Object.keys(o).length) overrides[e.key] = o;
+        else delete overrides[e.key];
+      };
+      const visible = h('input', { type: 'checkbox', checked: !e.hidden, title: t('Mostrar en la leyenda'), 'aria-label': t('Mostrar en la leyenda'), testid: 'legend-entry-visible' });
+      visible.addEventListener('change', () => {
+        update({ hidden: !visible.checked });
+        this.commit();
+      });
+      const text = h('input', { type: 'text', value: overrides[e.key]?.text ?? '', placeholder: e.auto, testid: 'legend-entry-text', spellcheck: false });
+      text.addEventListener('input', () => {
+        update({ text: text.value });
+        this.redrawDecorations();
+      });
+      text.addEventListener('change', () => this.commit());
+      list.append(h('label', { class: 'legend-entry', testid: 'legend-entry', 'data-key': e.key }, visible, text));
+    }
+    return list;
+  }
+
+  /** The title and legend live outside the map texture: only the flat view (and exports) change. */
+  private redrawDecorations(): void {
+    this.flat.requestRender();
+    this.scheduleSave();
+  }
+
+  decorationAt(view: MapView, pos: XY): { id: 'title' | 'legend'; frame: Frame; x: number; y: number } | null {
+    if (view.kind !== 'flat') return null;
+    const frame = this.flat.decorationFrame();
+    const ctx = this.compositeCtx;
+    // The legend is drawn last, on top.
+    const hit = decorationBoxes(ctx, this.project, frame)
+      .reverse()
+      .find(({ box }) => pos.x >= box.x && pos.x <= box.x + box.w && pos.y >= box.y && pos.y <= box.y + box.h);
+    if (!hit) return null;
+    const st = hit.id === 'title' ? this.project.settings.title : this.project.settings.legend;
+    // Its place as stored: where its middle is asked to go, which is where it is unless kept in.
+    return { id: hit.id, frame, x: (hit.box.x + hit.box.w / 2 - frame.x) / frame.w || st.x, y: (hit.box.y + hit.box.h / 2 - frame.y) / frame.h || st.y };
+  }
+
+  moveDecoration(id: 'title' | 'legend', x: number, y: number): void {
+    const st = id === 'title' ? this.project.settings.title : this.project.settings.legend;
+    st.x = x;
+    st.y = y;
+    this.flat.requestRender();
+  }
+
+  decorationClicked(_id: 'title' | 'legend'): void {
+    this.showTab('planet');
+    (this.els.decorPanel as HTMLDetailsElement).open = true;
+    if (this.compact) this.openDrawer('right');
   }
 
   refreshGlobeSettings(): void {

@@ -1,6 +1,6 @@
 import type { UV, XY } from '../geo';
 import type { Project } from '../model';
-import { drawScaleBar } from '../render';
+import { drawDecorations, drawScaleBar, type Frame } from '../render';
 import { mapBackground } from '../theme';
 import type { Bounds, MapView, OverlayDrawer } from './types';
 
@@ -254,6 +254,17 @@ export class FlatView implements MapView {
     return { x: this.ox + (p.u - this.lonShift + k + copy) * this.mapW, y: this.oy + p.v * (this.mapW / 2) };
   }
 
+  /**
+   * Where the title and legend go on screen: the map as it would be exported when all of it is
+   * in view; zoomed in, the part of it in view.
+   */
+  decorationFrame(): Frame {
+    const mapH = this.mapW / 2;
+    if (this.fitsWidth()) return { x: this.ox, y: this.oy, w: this.mapW, h: mapH };
+    const top = Math.max(0, this.oy);
+    return { x: 0, y: top, w: this.width, h: Math.min(this.height, this.oy + mapH) - top };
+  }
+
   /** True when the whole map width is visible (no tiling). */
   fitsWidth(): boolean {
     return this.mapW <= this.width;
@@ -326,6 +337,7 @@ export class FlatView implements MapView {
     this.overlay(ctx, this);
     ctx.restore();
     const project = this.getProject();
+    drawDecorations(ctx, project, this.decorationFrame());
     // drawScaleBar works in raw canvas pixels, so feed it device-pixel sizes.
     if (project.settings.showScale) drawScaleBar(ctx, this.width * dpr, this.height * dpr, project, this.mapW * dpr, dpr);
   }

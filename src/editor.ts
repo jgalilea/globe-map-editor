@@ -6,6 +6,7 @@ import { addItem, cloneItems, findItem, findLayer, newLabel, newRegion, newRoute
 import { REFERENCE_WIDTH, measureLabel, measureRegionLabel, regionLabelAt } from './render';
 import { formatArea, formatDistance, resolveUnit } from './units';
 import type { Bounds, MapView } from './views/types';
+import type { Frame } from './render';
 import { wandRegion, type Pixels, type WandOptions } from './wand';
 
 /** `area`: choosing the part of the map to export (not in the toolbar; from the Export menu). */
@@ -29,6 +30,12 @@ export interface EditorHost {
   notify(message: string, error?: boolean): void;
   /** A rectangle was dragged with the area tool (screen corners on the flat view). */
   areaChosen(box: { x0: number; y0: number; x1: number; y1: number }): void;
+  /** The title or legend box under a screen position, with its place (fractions of `frame`). */
+  decorationAt(view: MapView, pos: XY): { id: 'title' | 'legend'; frame: Frame; x: number; y: number } | null;
+  /** Moves the title or legend (live; `commit` follows when the drag ends). */
+  moveDecoration(id: 'title' | 'legend', x: number, y: number): void;
+  /** The title or legend was clicked without moving it: show its settings. */
+  decorationClicked(id: 'title' | 'legend'): void;
 }
 
 type Handle = { kind: 'vertex' | 'mid' | 'label'; index: number; at: XY };
@@ -38,7 +45,7 @@ interface Drag {
    * `name`: a region's name, moved on its own (`original` holds where it was). `group`: several
    * selected items moved together (`group` holds where each was). `box`: a selection rectangle.
    */
-  kind: 'vertex' | 'mid' | 'label' | 'move' | 'name' | 'group' | 'box';
+  kind: 'vertex' | 'mid' | 'label' | 'move' | 'name' | 'group' | 'box' | 'deco';
   itemId: string;
   index: number;
   startUV: UV;
@@ -48,6 +55,8 @@ interface Drag {
   group?: Array<{ id: string; original: UV[] }>;
   /** Screen corners of the selection rectangle. */
   box?: { x0: number; y0: number; x1: number; y1: number };
+  /** The title or legend being dragged: where it was and where the pointer started. */
+  deco?: { id: 'title' | 'legend'; frame: Frame; x: number; y: number; px: number; py: number };
 }
 
 /**
@@ -814,6 +823,18 @@ export class Editor {
       return;
     }
     if (this.tool !== 'select') return;
+    // The title and the legend are drawn over everything: they are picked first.
+    const deco = e.shiftKey ? null : this.host.decorationAt(view, pos);
+    if (deco) {
+      this.drag = { kind: 'deco', itemId: '', index: 0, startUV: { u: 0, v: 0 }, original: [], inserted: false, moved: false, deco: { ...deco, px: pos.x, py: pos.y } };
+      view.setNavigationEnabled(false);
+      try {
+        view.element.setPointerCapture(e.pointerId);
+      } catch {
+        /* synthetic events */
+      }
+      return;
+    }
     const uv = view.screenToUV(pos.x, pos.y);
     const handle = this.hitHandle(view, pos);
     const item = this.editable;
@@ -901,6 +922,14 @@ export class Editor {
     this.hover = { view, uv, x: pos.x, y: pos.y };
     this.host.cursorMoved(uv);
     const d = this.drag;
+    if (d?.deco) {
+      const g = d.deco;
+      if (!d.moved && Math.hypot(pos.x - g.px, pos.y - g.py) < (this.coarse ? TOUCH_CLICK_SLOP : CLICK_SLOP)) return;
+      d.moved = true;
+      const clamp = (x: number) => Math.min(1, Math.max(0, x));
+      this.host.moveDecoration(g.id, clamp(g.x + (pos.x - g.px) / g.frame.w), clamp(g.y + (pos.y - g.py) / g.frame.h));
+      return;
+    }
     if (d?.box) {
       d.box.x1 = pos.x;
       d.box.y1 = pos.y;
@@ -991,6 +1020,11 @@ export class Editor {
     view.setNavigationEnabled(true);
     const d = this.drag;
     this.drag = null;
+    if (d?.deco) {
+      if (d.moved) this.host.commit();
+      else this.host.decorationClicked(d.deco.id);
+      return;
+    }
     if (d?.box) {
       if (d.moved && this.tool === 'area') this.host.areaChosen(d.box);
       else if (d.moved) this.selectInBox(view, d.box);
