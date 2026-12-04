@@ -759,7 +759,7 @@ export class Editor {
       const rx = dx * Math.cos(a) - dy * Math.sin(a);
       const ry = dx * Math.sin(a) + dy * Math.cos(a);
       const pad = 4;
-      return rx >= box.left * k - pad && rx <= box.right * k + pad && Math.abs(ry) <= (box.h * k) / 2 + pad;
+      return rx >= box.left * k - pad && rx <= box.right * k + pad && Math.abs(ry - box.cy * k) <= (box.h * k) / 2 + pad;
     }
     const closed = item.kind === 'region';
     const samples = samplePath(item.points, item.smooth, closed);
@@ -1140,7 +1140,7 @@ export class Editor {
         ctx.save();
         ctx.translate(at.x, at.y);
         ctx.rotate((item.rotation * Math.PI) / 180);
-        ctx.strokeRect(box.left * k - 4, (-box.h * k) / 2 - 3, (box.right - box.left) * k + 8, box.h * k + 6);
+        ctx.strokeRect(box.left * k - 4, box.cy * k - (box.h * k) / 2 - 3, (box.right - box.left) * k + 8, box.h * k + 6);
         ctx.restore();
       }
     } else {

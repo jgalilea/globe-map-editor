@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import fs from 'node:fs/promises';
-import { appState, clickMap, drawPath, makePng, menuAction, openApp, planetPanel } from './helpers';
+import { appState, clickMap, drawPath, flatPoint, makePng, menuAction, openApp, planetPanel } from './helpers';
 
 /** RGBA at (x, y) of a PNG data URL, decoded in the browser. */
 function pixelOf(page: Page, url: string, x: number, y: number): Promise<number[]> {
@@ -234,9 +234,18 @@ test('el mapa se exporta como SVG: capas en grupos, textos como texto, igual que
     const app = (window as any).__app;
     const castle = app.editor.addLabelAt({ u: 0.3, v: 0.3 }, 'Aldmere');
     castle.marker = 'castle';
+    // Bent names and a name along a route: letter by letter, each turned.
+    const sea = app.editor.addLabelAt({ u: 0.7, v: 0.7 }, 'Mar Curvo');
+    sea.curve = 60;
+    sea.size = 40;
     app.editor.setTool('route');
     for (const q of [[0.3, 0.3], [0.45, 0.5], [0.62, 0.42]]) app.editor.addPoint({ u: q[0], v: q[1] }, app.flat);
     app.editor.finishDrawing();
+    app.editor.setTool('route');
+    for (const q of [[0.1, 0.6], [0.2, 0.7], [0.3, 0.65], [0.35, 0.8]]) app.editor.addPoint({ u: q[0], v: q[1] }, app.flat);
+    const river = app.editor.finishDrawing();
+    river.name = 'Rio';
+    river.nameAlong = true;
     app.project.settings.grid = true;
     app.commit();
   });
@@ -250,6 +259,9 @@ test('el mapa se exporta como SVG: capas en grupos, textos como texto, igual que
   // Text is text, the halo and the fill in one element; the castle icon is a path.
   expect(svg).toMatch(/<text [^>]*paint-order="stroke"[^>]*>Aldmere<\/text>/);
   expect(svg).toMatch(/<text [^>]*>Ruta 1[^<]*<\/text>/);
+  // Bent text: each letter is a text of its own, the halos first so none covers a neighbour.
+  expect((svg.match(/<text [^>]*>C<\/text>/g) ?? []).length).toBe(2);
+  expect((svg.match(/<text [^>]*>R<\/text>/g) ?? []).length).toBe(2);
   expect((svg.match(/transform="matrix\([^"]*\)" fill="none" stroke=/g) ?? []).length).toBeGreaterThan(0);
   // It is valid SVG, and drawn it looks like the PNG export.
   const diff = await page.evaluate(async (text) => {
@@ -281,4 +293,47 @@ test('el mapa se exporta como SVG: capas en grupos, textos como texto, igual que
   }, svg);
   // About 2.5 is the JPEG noise of the embedded image; something missing or misplaced gives tens.
   expect(diff).toBeLessThan(6);
+});
+
+test('nombres en arco y texto que sigue una ruta', async ({ page }) => {
+  await openApp(page);
+  await page.getByTestId('tool-label').click();
+  const at = await flatPoint(page, 0.5, 0.5);
+  await page.mouse.click(at.x, at.y);
+  const area = async () =>
+    page.evaluate(() => {
+      const a = (window as any).__app;
+      const l = a.editor.selected;
+      const W = a.compositeWidth();
+      const c = a.composite.getContext('2d').getImageData(l.u * W - 150, l.v * (W / 2) - 60, 300, 120).data;
+      let sum = 0;
+      for (let i = 0; i < c.length; i += 4) sum += c[i] * 3 + c[i + 1] * 5 + c[i + 2] * 7;
+      return sum;
+    });
+  const straight = await area();
+  await page.getByTestId('label-curve').fill('100');
+  expect(await appState<number>(page, 'app.editor.selected.curve')).toBe(100);
+  expect(await area()).not.toBe(straight);
+  // Bent into half a circle, its ends hang well below the anchor: clicking there still picks it.
+  const picked = await page.evaluate(() => {
+    const a = (window as any).__app;
+    const l = a.editor.selected;
+    const p = a.flat.uvToScreen(l);
+    const k = a.flat.mapW / a.compositeWidth();
+    const size = l.size * (a.compositeWidth() / 2048) * k;
+    const below = { x: p.x, y: p.y + size * 1.6 };
+    return a.editor.hitItem(a.flat, below, a.flat.screenToUV(below.x, below.y))?.id === l.id;
+  });
+  expect(picked).toBe(true);
+  // A route's name can follow the line.
+  await page.keyboard.press('Escape');
+  await drawPath(page, 'route', [[0.2, 0.3], [0.3, 0.4], [0.4, 0.35]]);
+  await expect(page.getByTestId('route-name-along')).not.toBeChecked();
+  await page.getByTestId('route-name-along').check();
+  expect(await appState<boolean>(page, 'app.editor.selected.nameAlong')).toBe(true);
+  // Kept through save and undo.
+  await page.keyboard.press('Control+z');
+  expect(await appState<boolean>(page, 'app.editor.selected?.nameAlong ?? false')).toBe(false);
+  await page.keyboard.press('Control+y');
+  expect(await appState<boolean>(page, 'app.project.layers.flatMap(l => l.items).find(i => i.kind === "route").nameAlong')).toBe(true);
 });

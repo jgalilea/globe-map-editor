@@ -65,7 +65,7 @@ The **Flat** and **Globe** buttons switch views, and all tools work in both. On 
 
 ### Names (T)
 
-Continents, regions or kingdoms, cities, capitals and seas, with font, size, colour, outline, letter spacing, rotation and symbol. Choose the **Name type** over the map before you click, or use the quick styles in its properties afterwards.
+Continents, regions or kingdoms, cities, capitals and seas, with font, size, colour, outline, letter spacing, rotation, **curve** (bent into an arc, up or down, for seas and mountain ranges) and symbol. Choose the **Name type** over the map before you click, or use the quick styles in its properties afterwards.
 
 - **Fonts**: the basic system fonts, a selection of [Google Fonts](https://fonts.google.com) suited to maps (fantasy and medieval, classic, science fiction, modern, handwritten), or any other Google font by typing its name. Fonts are downloaded from Google the first time they are used and kept for offline work. The app only contacts Google if you choose one of its fonts.
 - **Symbols**: a drop-down of icons grouped by theme. The themes are basic shapes (dot, star, square), fantasy and medieval (castle, sailboat, temple, dragon…), modern (city, ship, airport, factory…), science fiction (rocket, planet, UFO, satellite…), nature (forest, volcano, lake…), and map and general (port, lighthouse, bridge, shop…). There are 69 icons in total.
@@ -77,7 +77,7 @@ Click to add points, then press Enter, double-click or right-click to finish. To
 - Drag the in-between points ◦ to add new bends.
 - Alt+click a point to delete it.
 
-Routes have optional smooth curves, an arrow and a line style (solid, dashed, dotted). By default they show their name. They can also show the **distance** and the **travel time** for a mode of travel: on foot, on horseback, by cart, sailing ship, flight or dragon, starship, or a speed you set.
+Routes have optional smooth curves, an arrow and a line style (solid, dashed, dotted). By default they show their name; with **Text along the route** it follows the line, as a river's name does. They can also show the **distance** and the **travel time** for a mode of travel: on foot, on horseback, by cart, sailing ship, flight or dragon, starship, or a speed you set.
 
 On the flat map a route runs straight across the map as you see it. On the globe it takes the shortest path, and if it crosses the map's edge it continues on the other side. To cross the edge from the flat map, change the map's **centre**: use the **Centre** field at the top right, or drag the map sideways. Then draw over the old edge.
 
@@ -151,7 +151,7 @@ Actions that cannot be undone ask for confirmation: replacing your map, opening 
 
 From the **Export** menu:
 - **Map image (PNG)**: the flat map with every visible layer and the scale bar.
-- **Vector map (SVG)**: the same flat map, to retouch in Inkscape, Illustrator or another vector editor. The base image, the grid, each layer and the scale are separate groups (layers in Inkscape), names stay editable text and routes, regions and symbols are vector paths. Google fonts are linked; to edit the text offline, install the font.
+- **Vector map (SVG)**: the same flat map, to retouch in Inkscape, Illustrator or another vector editor. The base image, the grid, each layer and the scale are separate groups (layers in Inkscape), names stay editable text (a curved name or one along a route, one letter per text) and routes, regions and symbols are vector paths. Google fonts are linked; to edit the text offline, install the font.
 - **Globe image (PNG)**: the globe image, from either view.
 - **Animated GIF…**: see above.
 

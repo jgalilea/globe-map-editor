@@ -197,6 +197,12 @@ function spacedWidth(ctx: Ctx, text: string, spacing: number): number {
   return pieces.reduce((a, c) => a + ctx.measureText(c).width, 0) + spacing * Math.max(0, pieces.length - 1);
 }
 
+/** Width of text drawn one letter at a time. */
+function lettersWidth(ctx: Ctx, text: string, spacing: number): number {
+  const chars = [...text];
+  return chars.reduce((a, c) => a + ctx.measureText(c).width, 0) + spacing * Math.max(0, chars.length - 1);
+}
+
 /** Draws text with letter spacing and a halo, centred on (0,0). Returns its width. */
 function haloText(ctx: Ctx, text: string, size: number, spacing: number, color: string, halo: string): number {
   ctx.textBaseline = 'middle';
@@ -220,6 +226,90 @@ function haloText(ctx: Ctx, text: string, size: number, spacing: number, color: 
   ctx.fillStyle = color;
   draw((c, x) => ctx.fillText(c, x, 0));
   return total;
+}
+
+/**
+ * Layout of text bent along a circular arc, centred on (0,0): where each letter's middle goes
+ * and how it turns. `curve` -100…100 is the bend (100 = half a circle, arching up).
+ */
+export function arcLayout(widths: number[], spacing: number, curve: number): { x: number; y: number; angle: number }[] {
+  const total = widths.reduce((a, b) => a + b, 0) + spacing * Math.max(0, widths.length - 1);
+  const theta = (Math.abs(curve) / 100) * Math.PI;
+  const R = theta > 1e-4 ? total / theta : Infinity;
+  const sign = curve >= 0 ? 1 : -1;
+  let x = -total / 2;
+  return widths.map((w) => {
+    const mid = x + w / 2;
+    x += w + spacing;
+    if (!Number.isFinite(R)) return { x: mid, y: 0, angle: 0 };
+    const phi = mid / R;
+    return { x: R * Math.sin(phi), y: sign * R * (1 - Math.cos(phi)), angle: sign * phi };
+  });
+}
+
+/** Box of arc text around (0,0): half its width, and how far it reaches up and down. */
+export function arcBox(total: number, size: number, curve: number): { half: number; top: number; bottom: number } {
+  const theta = (Math.abs(curve) / 100) * Math.PI;
+  if (theta < 1e-4) return { half: total / 2, top: -size * 0.6, bottom: size * 0.6 };
+  const R = total / theta;
+  const sag = R * (1 - Math.cos(theta / 2));
+  const half = R * Math.sin(Math.min(theta / 2, Math.PI / 2)) + size * 0.3;
+  return curve > 0 ? { half, top: -size * 0.6, bottom: sag + size * 0.6 } : { half, top: -sag - size * 0.6, bottom: size * 0.6 };
+}
+
+/** Letters placed one by one (`at` gives each letter's middle and turn), halo first, then fill. */
+function placedText(ctx: Ctx, chars: string[], at: Array<{ x: number; y: number; angle: number }>, size: number, color: string, halo: string): void {
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+  ctx.lineJoin = 'round';
+  const pass = (fn: (c: string) => void) =>
+    chars.forEach((c, i) => {
+      ctx.save();
+      ctx.translate(at[i].x, at[i].y);
+      ctx.rotate(at[i].angle);
+      fn(c);
+      ctx.restore();
+    });
+  if (halo && halo !== 'transparent') {
+    ctx.strokeStyle = halo;
+    ctx.lineWidth = Math.max(2, size * 0.22);
+    pass((c) => ctx.strokeText(c, 0, 0));
+  }
+  ctx.fillStyle = color;
+  pass((c) => ctx.fillText(c, 0, 0));
+}
+
+/**
+ * Text that follows a line (map pixels), centred on its middle and `offset` pixels to its left
+ * (above, going rightwards). It reads left to right: a line drawn the other way is turned round.
+ */
+export function pathTextLayout(pts: Array<{ x: number; y: number }>, widths: number[], offset: number): Array<{ x: number; y: number; angle: number }> | null {
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+  const L = cum[cum.length - 1];
+  if (!(L > 0)) return null;
+  const at = (d: number) => {
+    let i = 1;
+    while (i < pts.length - 1 && cum[i] < d) i++;
+    // Segments with no length don't give a direction: look for the next real one.
+    let a = i - 1;
+    while (a > 0 && cum[i] - cum[a] === 0) a--;
+    const seg = cum[i] - cum[a] || 1;
+    const t = (d - cum[a]) / seg;
+    const x = pts[a].x + (pts[i].x - pts[a].x) * t;
+    const y = pts[a].y + (pts[i].y - pts[a].y) * t;
+    return { x, y, angle: Math.atan2(pts[i].y - pts[a].y, pts[i].x - pts[a].x) };
+  };
+  // Upright: if the line runs leftwards in the middle, lay the text along it backwards.
+  const mid = at(L / 2);
+  if (Math.cos(mid.angle) < 0) return pathTextLayout([...pts].reverse(), widths, offset);
+  const total = widths.reduce((a, b) => a + b, 0);
+  let d = L / 2 - total / 2;
+  return widths.map((w) => {
+    const p = at(d + w / 2);
+    d += w;
+    return { x: p.x + Math.sin(p.angle) * offset, y: p.y - Math.cos(p.angle) * offset, angle: p.angle };
+  });
 }
 
 /** Draws a label symbol centred on (0,0); `size` is the label's font size in pixels. */
@@ -271,16 +361,22 @@ export function measureLabel(
   ctx: Ctx,
   l: LabelItem,
   s: number,
-): { left: number; right: number; h: number; textOffsetX: number } {
+): { left: number; right: number; h: number; cy: number; textOffsetX: number } {
   ctx.save();
   ctx.font = labelFont(l, s);
   const text = labelDisplayText(l);
-  const w = spacedWidth(ctx, text, l.spacing * s);
+  // Bent, it is drawn letter by letter (as with spacing): measure it the same way.
+  const w = l.curve ? lettersWidth(ctx, text, l.spacing * s) : spacedWidth(ctx, text, l.spacing * s);
   ctx.restore();
-  const h = l.size * s * 1.2;
-  if (l.marker === 'none') return { left: -w / 2, right: w / 2, h, textOffsetX: 0 };
-  const textOffsetX = l.size * s * 0.5 + w / 2 + 4 * s;
-  return { left: -l.size * s * 0.5, right: textOffsetX + w / 2, h, textOffsetX };
+  const size = l.size * s;
+  // A bent name is wider than it is long only up to half a circle: its box comes from the arc.
+  const box = arcBox(w, size, l.curve);
+  const h = Math.max(size * 1.2, box.bottom - box.top);
+  const cy = l.curve ? (box.top + box.bottom) / 2 : 0;
+  const half = box.half;
+  if (l.marker === 'none') return { left: -half, right: half, h, cy, textOffsetX: 0 };
+  const textOffsetX = size * 0.5 + half + 4 * s;
+  return { left: -size * 0.5, right: textOffsetX + half, h: Math.max(h, size * 1.2), cy, textOffsetX };
 }
 
 function drawLabel(ctx: Ctx, l: LabelItem, W: number, H: number, s: number): void {
@@ -295,7 +391,11 @@ function drawLabel(ctx: Ctx, l: LabelItem, W: number, H: number, s: number): voi
     const { textOffsetX } = measureLabel(ctx, l, s);
     ctx.translate(textOffsetX, 0);
   }
-  haloText(ctx, text, size, l.spacing * s, l.color, l.halo);
+  if (l.curve) {
+    const chars = [...text];
+    const widths = chars.map((c) => ctx.measureText(c).width);
+    placedText(ctx, chars, arcLayout(widths, l.spacing * s, l.curve), size, l.color, l.halo);
+  } else haloText(ctx, text, size, l.spacing * s, l.color, l.halo);
   ctx.restore();
 }
 
@@ -367,7 +467,17 @@ function drawRoute(ctx: Ctx, r: RouteItem, W: number, H: number, s: number, proj
     ctx.fill();
   }
   const info = routeInfoText(r, project);
-  if (info) {
+  const size = 13 * s;
+  if (info && r.nameAlong) {
+    ctx.font = `bold ${size}px system-ui, sans-serif`;
+    const chars = [...info];
+    const placed = pathTextLayout(
+      pts.map((p) => ({ x: p.u * W, y: p.v * H })),
+      chars.map((c) => ctx.measureText(c).width),
+      width + 10 * s,
+    );
+    if (placed) placedText(ctx, chars, placed, size, r.color, '#ffffff');
+  } else if (info) {
     const { p, angle } = pointAlong(pts, 0.5);
     let ang = Math.atan2(Math.sin(angle) * H, Math.cos(angle) * W);
     if (ang > Math.PI / 2) ang -= Math.PI;
@@ -375,7 +485,6 @@ function drawRoute(ctx: Ctx, r: RouteItem, W: number, H: number, s: number, proj
     ctx.translate(p.u * W, p.v * H);
     ctx.rotate(ang);
     ctx.translate(0, -(width + 10 * s));
-    const size = 13 * s;
     ctx.font = `bold ${size}px system-ui, sans-serif`;
     haloText(ctx, info, size, 0, r.color, '#ffffff');
   }

@@ -100,6 +100,8 @@ export interface LabelItem {
   /** Letter spacing in pixels on a 2048 px wide map. */
   spacing: number;
   rotation: number;
+  /** Bend along an arc, -100…100: 100 is half a circle arching up, negative sags down. */
+  curve: number;
   marker: Marker;
   /** Style the label was created with; its defaults are what "restore" goes back to. */
   preset: LabelPreset;
@@ -116,6 +118,8 @@ export interface RouteItem {
   dash: Dash;
   arrow: boolean;
   showName: boolean;
+  /** The name (and distance, duration) follows the route's line instead of a straight line. */
+  nameAlong: boolean;
   showDistance: boolean;
   showDuration: boolean;
   mode: string;
@@ -294,6 +298,7 @@ export function newLabel(u: number, v: number, text = t('Nuevo nombre'), preset:
     uppercase: false,
     spacing: 0,
     rotation: 0,
+    curve: 0,
     marker: 'none',
     preset,
     ...LABEL_PRESETS[preset].props,
@@ -313,6 +318,7 @@ export function newRoute(points: UV[], name = t('Ruta')): RouteItem {
     dash: 'dashed',
     arrow: false,
     showName: true,
+    nameAlong: false,
     showDistance: false,
     showDuration: false,
     mode: mode.id,
@@ -504,6 +510,7 @@ function parseItem(raw: unknown): Item | null {
       uppercase: bool(raw.uppercase, d.uppercase),
       spacing: rng(raw.spacing, d.spacing, -20, 100),
       rotation: rng(raw.rotation, 0, -360, 360),
+      curve: rng(raw.curve, 0, -100, 100),
       marker: oneOf(raw.marker, MARKERS, d.marker),
       preset: oneOf(raw.preset, PRESETS, 'city'),
     };
@@ -523,6 +530,7 @@ function parseItem(raw: unknown): Item | null {
       dash: oneOf(raw.dash, DASHES, d.dash),
       arrow: bool(raw.arrow, d.arrow),
       showName: bool(raw.showName, d.showName),
+      nameAlong: bool(raw.nameAlong, d.nameAlong),
       showDistance: bool(raw.showDistance, d.showDistance),
       showDuration: bool(raw.showDuration, d.showDuration),
       mode: str(raw.mode, d.mode, LIMITS.short),

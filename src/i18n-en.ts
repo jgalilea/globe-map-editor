@@ -488,4 +488,8 @@ export const EN: Record<string, string> = {
   'Alt al dibujar o arrastrar': 'Alt while drawing or dragging',
   'Sin imán: el punto no se pega a otras regiones ni rutas': "No magnet: the point doesn't stick to other regions or routes",
   'Sobre el mapa, al dibujar: los puntos se pegan a otras regiones y rutas y siguen su borde': 'Over the map, while drawing: points stick to other regions and routes and follow their border',
+  'Curva': 'Curve',
+  'Doblar el nombre en arco: positivo hacia arriba, negativo hacia abajo': 'Bend the name into an arc: positive arches up, negative sags down',
+  'Texto siguiendo la ruta': 'Text along the route',
+  'El nombre se curva con la línea, como el de un río': 'The name bends with the line, like a river\'s',
 };
