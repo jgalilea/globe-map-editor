@@ -131,13 +131,13 @@ export class Viewport {
       el.classList.add('dragging');
     });
     el.addEventListener('dragleave', () => el.classList.remove('dragging'));
-    el.addEventListener('drop', (e) => {
+    el.addEventListener('drop', async (e) => {
       e.preventDefault();
       el.classList.remove('dragging');
       const f = e.dataTransfer?.files?.[0];
       if (!f) return;
       const isProject = f.name.endsWith('.json');
-      if (!(isProject ? this.app.confirmReplaceProject() : this.app.confirmReplaceImage())) return;
+      if (!(await (isProject ? this.app.confirmReplaceProject() : this.app.confirmReplaceImage()))) return;
       this.app.loadFile(f).catch((err: Error) => this.app.toast(err.message, true));
     });
   }

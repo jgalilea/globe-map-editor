@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import fs from 'node:fs/promises';
-import { appState, clickMap, drawPath, flatPoint, makePng, menuAction, openApp, planetPanel } from './helpers';
+import { answer, appState, clickMap, drawPath, flatPoint, makePng, menuAction, openApp, planetPanel } from './helpers';
 
 /** RGBA at (x, y) of a PNG data URL, decoded in the browser. */
 function pixelOf(page: Page, url: string, x: number, y: number): Promise<number[]> {
@@ -118,11 +118,11 @@ test('el GIF generado se puede eliminar', async ({ page }) => {
   await page.getByTestId('gif-fps-value').press('Enter');
   await page.getByTestId('gif-create').click();
   await expect(page.getByTestId('gif-preview')).toBeVisible({ timeout: 30_000 });
-  page.once('dialog', (d) => void d.dismiss());
   await page.getByTestId('gif-delete').click();
+  await answer(page, false);
   await expect(page.getByTestId('gif-preview')).toBeVisible(); // cancelled
-  page.once('dialog', (d) => void d.accept());
   await page.getByTestId('gif-delete').click();
+  await answer(page, true);
   await expect(page.getByTestId('gif-preview')).toHaveCount(0);
   await expect(page.getByTestId('gif-download')).toHaveCount(0);
   expect(await appState<unknown>(page, 'app.gifPanel.lastGif')).toBeNull();

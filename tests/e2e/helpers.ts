@@ -97,6 +97,16 @@ export async function menuAction(page: Page, id: string): Promise<void> {
   await page.getByTestId(id).click();
 }
 
+/** Answers the app's confirmation dialog: go ahead, or cancel. Returns its message. */
+export async function answer(page: Page, ok: boolean): Promise<string> {
+  const dialog = page.getByTestId('confirm-dialog');
+  await expect(dialog).toBeVisible();
+  const message = (await dialog.getByTestId('confirm-message').textContent()) ?? '';
+  await dialog.getByTestId(ok ? 'confirm-ok' : 'confirm-cancel').click();
+  await expect(dialog).toHaveCount(0);
+  return message;
+}
+
 /** Shows the right panel's Planet tab and, if given, opens one of its sections. */
 export async function planetPanel(page: Page, section?: 'Escala y unidades' | 'Cuadrícula' | 'Título y leyenda' | 'Globo' | 'Animación GIF'): Promise<void> {
   await page.getByTestId('tab-planet').click();

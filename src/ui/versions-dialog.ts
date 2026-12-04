@@ -2,6 +2,7 @@
 import type { App } from '../app';
 import { h } from '../dom';
 import { langTag, t } from '../i18n';
+import { ask } from './confirm';
 import { icon, withIcon } from '../icons';
 import { parseProject } from '../model';
 import { deleteVersion, listVersions, loadVersion, renameVersion, saveVersion, type VersionData, type VersionInfo } from '../versions';
@@ -64,7 +65,8 @@ export class VersionsDialog {
   }
 
   async remove(v: VersionInfo): Promise<void> {
-    if (!confirm(t('¿Borrar la versión «{0}»? No se puede deshacer.', v.name))) return;
+    const go = await ask({ title: t('¿Eliminar la versión «{0}»?', v.name), message: t('Esta copia guardada se borrará y no se puede deshacer.'), confirm: t('Eliminar'), danger: true });
+    if (!go) return;
     await deleteVersion(v.id);
     await this.refresh();
   }

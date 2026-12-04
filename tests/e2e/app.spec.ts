@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { appState, clickMap, compositePixel, drawPath, flatPoint, makePng, menuAction, openApp, planetPanel, pngSize } from './helpers';
+import { answer, appState, clickMap, compositePixel, drawPath, flatPoint, makePng, menuAction, openApp, planetPanel, pngSize } from './helpers';
 
 test.describe('carga y capas', () => {
   test('arranca con un planeta generado, capas por defecto y sin errores', async ({ page }) => {
@@ -572,8 +572,8 @@ test.describe('exportación', () => {
     const json = await readFile((await dl.path())!, 'utf8');
 
     // Start a new map (the current one is autosaved, so reloading would bring it back).
-    page.once('dialog', (d) => d.accept());
     await menuAction(page, 'new-project');
+    await answer(page, true);
     await expect(page.getByTestId('project-name')).toHaveValue('Mi mundo');
     expect(await appState<number>(page, 'app.project.layers[3].items.length')).toBe(0);
     await page.getByTestId('project-input').setInputFiles({ name: 'aetheria.globe.json', mimeType: 'application/json', buffer: Buffer.from(json) });

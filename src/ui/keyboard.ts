@@ -41,7 +41,7 @@ function onKey(app: App, e: KeyboardEvent): void {
   }
   if (mod && key === 'o') {
     e.preventDefault();
-    app.topbar.openProject();
+    void app.topbar.openProject();
     return;
   }
   if (typing) {

@@ -1469,6 +1469,62 @@ button.link.strong {
   overflow-y: auto;
 }
 
+/* ---------- Confirmation ---------- */
+
+.confirm-dialog {
+  width: min(420px, calc(100vw - 24px));
+}
+
+.confirm-body {
+  display: flex;
+  gap: 14px;
+  padding: 20px 20px 8px;
+}
+
+.confirm-body h2 {
+  margin: 4px 0 6px;
+  font-size: 15px;
+}
+
+.confirm-body p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.confirm-icon {
+  display: grid;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: 50%;
+}
+
+.confirm-icon.danger {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 14px 20px 18px;
+}
+
+button.danger-solid {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--on-accent); /* dark text on the dark theme's light red, white on the light one */
+  font-weight: 600;
+}
+
+button.danger-solid:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
 .version-form {
   display: flex;
   gap: 8px;

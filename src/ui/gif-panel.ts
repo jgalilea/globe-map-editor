@@ -4,6 +4,7 @@ import { buildForm, download, h, slugify, type FieldDef } from '../dom';
 import { createGlobeGif, type GifOptions } from '../gif';
 import { gifPlan } from '../gif-plan';
 import { t } from '../i18n';
+import { ask } from './confirm';
 import { withIcon } from '../icons';
 import { formatNumber } from '../units';
 import { defaultGlobeSettings } from '../views/globe';
@@ -63,9 +64,9 @@ export class GifPanel {
             class: 'danger',
             testid: 'gif-delete',
             title: t('Eliminar el GIF generado'),
-            onclick: () => {
-              if (!confirm(t('¿Eliminar el GIF generado? Si no lo has descargado, tendrás que generarlo de nuevo.'))) return;
-              clearResult();
+            onclick: async () => {
+              const go = await ask({ title: t('¿Eliminar el GIF?'), message: t('Si no lo has descargado, tendrás que generarlo de nuevo.'), confirm: t('Eliminar'), danger: true });
+              if (go) clearResult();
             },
           }, ...withIcon('trash', t('Eliminar'))),
         ),

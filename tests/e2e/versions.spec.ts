@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { appState, makePng, menuAction, openApp } from './helpers';
+import { answer, appState, makePng, menuAction, openApp } from './helpers';
 
 const labels = (page: import('@playwright/test').Page) =>
   appState<string[]>(page, "app.project.layers.flatMap((l) => l.items).map((i) => i.text ?? i.name)");
@@ -47,8 +47,8 @@ test('versiones guardadas: guardar con nombre, volver a una y no perder lo de ah
   // Rename and delete; versions survive a reload.
   await page.getByTestId('version-title').last().fill('Primera');
   await page.getByTestId('version-title').last().press('Enter');
-  page.once('dialog', (d) => d.accept());
   await page.getByTestId('version-delete').first().click();
+  await answer(page, true);
   await expect(page.getByTestId('version')).toHaveCount(2);
   await page.reload();
   await page.waitForFunction(() => (window as any).__app?.isReady);
@@ -81,11 +81,12 @@ test('las versiones comparten la imagen del mapa y la borran con la última', as
   expect(k.filter((x) => x.startsWith('version-image:'))).toHaveLength(1);
   expect(k.filter((x) => x.startsWith('version:'))).toHaveLength(2);
   await menuAction(page, 'versions');
-  page.on('dialog', (d) => d.accept());
   await page.getByTestId('version-delete').first().click();
+  await answer(page, true);
   await expect(page.getByTestId('version')).toHaveCount(1);
   expect((await keys()).filter((x) => x.startsWith('version-image:'))).toHaveLength(1);
   await page.getByTestId('version-delete').first().click();
+  await answer(page, true);
   await expect(page.getByTestId('versions-empty')).toBeVisible();
   k = await keys();
   expect(k).toEqual(['versions']);

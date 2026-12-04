@@ -46,6 +46,7 @@ import { MeasurePanel } from './ui/measure-panel';
 import { PlanetPanel } from './ui/planet-panel';
 import { PropsPanel } from './ui/props-panel';
 import { Shell } from './ui/shell';
+import { ask } from './ui/confirm';
 import { Toolbar } from './ui/toolbar';
 import { Topbar } from './ui/topbar';
 import { VersionsDialog } from './ui/versions-dialog';
@@ -476,15 +477,26 @@ export class App implements EditorHost {
   }
 
   /** Asks before opening a project over the current work. */
-  confirmReplaceProject(): boolean {
+  async confirmReplaceProject(): Promise<boolean> {
     if (!this.baseImageDataUrl && !this.hasEdits()) return true;
-    return confirm(t('Abrir un proyecto reemplazará el mapa y todas las ediciones actuales. Guárdalos antes con «Archivo → Guardar proyecto» si los quieres conservar. ¿Continuar?'));
+    return ask({
+      title: t('¿Abrir otro proyecto?'),
+      message: t('Reemplazará el mapa y todas las ediciones actuales. Si los quieres conservar, guárdalos antes con «Archivo → Guardar proyecto».'),
+      confirm: t('Abrir proyecto'),
+      icon: 'folder-open',
+    });
   }
 
   /** Starts over with an empty project and a generated planet. */
   async newProject(): Promise<void> {
-    if (!confirm(t('¿Empezar un mapa nuevo? Se borrará el trabajo actual de este navegador (guárdalo antes con «Archivo → Guardar proyecto» si lo quieres conservar).'))) return;
-    // Reset synchronously (no await before this point), then overwrite the saved session.
+    const go = await ask({
+      title: t('¿Empezar un mapa nuevo?'),
+      message: t('Se borrará el trabajo actual de este navegador. Si lo quieres conservar, guárdalo antes con «Archivo → Guardar proyecto».'),
+      confirm: t('Empezar de nuevo'),
+      danger: true,
+    });
+    if (!go) return;
+    // Reset all at once (no await in between), then overwrite the saved session.
     this.autosave.cancel();
     this.project = createProject();
     this.backup.state = parseBackup(null);
@@ -563,17 +575,22 @@ export class App implements EditorHost {
     }
   }
 
-  randomPlanet(): void {
-    if (!this.confirmReplaceImage()) return;
+  async randomPlanet(): Promise<void> {
+    if (!(await this.confirmReplaceImage())) return;
     const seed = Math.floor(Math.random() * 1e6);
     this.generatePlanet(seed);
     this.toast(t('Planeta aleatorio generado (semilla {0}).', seed));
   }
 
   /** Asks before replacing an uploaded map image (cannot be undone). */
-  confirmReplaceImage(): boolean {
+  async confirmReplaceImage(): Promise<boolean> {
     if (!this.baseImageDataUrl) return true;
-    return confirm(t('Se sustituirá la imagen de tu mapa por otra. Esto no se puede deshacer (los nombres, rutas y regiones se mantienen). ¿Continuar?'));
+    return ask({
+      title: t('¿Sustituir la imagen del mapa?'),
+      message: t('Tu imagen se cambiará por otra y esto no se puede deshacer. Los nombres, rutas y regiones se mantienen.'),
+      confirm: t('Sustituir'),
+      danger: true,
+    });
   }
 
   /** Error message if an image is too big to handle safely in the browser, else null. */

@@ -5,6 +5,7 @@
 import type { App } from '../app';
 import { h } from '../dom';
 import { t } from '../i18n';
+import { ask } from './confirm';
 import { icon } from '../icons';
 import { menuButton } from '../menu';
 import { LAYER_TYPE_NAMES, findItem, itemName, moveLayer, removeLayer, type Item, type Layer, type LayerType } from '../model';
@@ -224,9 +225,17 @@ export class LayersPanel {
     }, icon(ITEM_ICONS[item.kind], 13), itemName(item) || t('(sin nombre)'));
   }
 
-  private deleteLayer(layer: Layer): void {
+  private async deleteLayer(layer: Layer): Promise<void> {
     const app = this.app;
-    if (layer.items.length && !confirm(t('¿Eliminar la capa «{0}» y sus {1} elementos?', layer.name, layer.items.length))) return;
+    if (layer.items.length) {
+      const go = await ask({
+        title: t('¿Eliminar la capa «{0}»?', layer.name),
+        message: layer.items.length === 1 ? t('También se eliminará el elemento que contiene. Se puede deshacer.') : t('También se eliminarán los {0} elementos que contiene. Se puede deshacer.', layer.items.length),
+        confirm: t('Eliminar'),
+        danger: true,
+      });
+      if (!go) return;
+    }
     removeLayer(app.project, layer.id);
     if (app.editor.selectedId && !findItem(app.project, app.editor.selectedId)) app.editor.select(null);
     if (app.activeLayerId === layer.id) app.activeLayerId = app.project.layers[app.project.layers.length - 1]?.id ?? null;

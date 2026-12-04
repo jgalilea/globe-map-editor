@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { appState, clickMap, compositePixel, drawPath, flatPoint, makePng, menuAction, openApp, planetPanel } from './helpers';
+import { answer, appState, clickMap, compositePixel, drawPath, flatPoint, makePng, menuAction, openApp, planetPanel } from './helpers';
 
 test('al recargar se recupera el mapa subido y todas las ediciones', async ({ page }) => {
   await openApp(page);
@@ -38,8 +38,8 @@ test('al recargar se recupera el mapa subido y todas las ediciones', async ({ pa
 test('«Nuevo» empieza de cero y ya no se recupera lo anterior', async ({ page }) => {
   await openApp(page);
   await drawPath(page, 'route', [[0.2, 0.5], [0.3, 0.45]]);
-  page.once('dialog', (d) => d.accept());
   await menuAction(page, 'new-project');
+  await answer(page, true);
   expect(await appState<number>(page, 'app.project.layers[2].items.length')).toBe(0);
   await page.waitForTimeout(800);
   await page.evaluate(() => (window as any).__app.autosave.saved);
@@ -51,8 +51,8 @@ test('«Nuevo» empieza de cero y ya no se recupera lo anterior', async ({ page 
 test('«Nuevo» se puede cancelar', async ({ page }) => {
   await openApp(page);
   await drawPath(page, 'route', [[0.2, 0.5], [0.3, 0.45]]);
-  page.once('dialog', (d) => d.dismiss());
   await menuAction(page, 'new-project');
+  await answer(page, false);
   expect(await appState<number>(page, 'app.project.layers[2].items.length')).toBe(1);
 });
 
@@ -176,51 +176,44 @@ test('pide confirmación antes de sustituir el mapa subido', async ({ page }) =>
   const image = () => appState<string | null>(page, 'app.baseImageDataUrl');
 
   // Cancel: the uploaded map stays.
-  let message = '';
-  page.once('dialog', (d) => {
-    message = d.message();
-    void d.dismiss();
-  });
   await menuAction(page, 'random-planet');
-  expect(message).toContain('no se puede deshacer');
+  expect(await answer(page, false)).toContain('no se puede deshacer');
   expect(await image()).not.toBeNull();
 
   // The upload button asks too (and does not open the file picker when cancelled).
-  page.once('dialog', (d) => void d.dismiss());
+  const chooser = page.waitForEvent('filechooser', { timeout: 1500 }).catch(() => null);
   await page.getByTestId('upload').click();
+  await answer(page, false);
+  expect(await chooser).toBeNull();
   expect(await image()).not.toBeNull();
 
+  // Going ahead opens the file picker (the answer counts as the click that allows it).
+  const picker = page.waitForEvent('filechooser', { timeout: 3000 });
+  await page.getByTestId('upload').click();
+  await answer(page, true);
+  await picker;
+
   // Accept: replaced by a generated planet.
-  page.once('dialog', (d) => void d.accept());
   await menuAction(page, 'random-planet');
+  await answer(page, true);
   expect(await image()).toBeNull();
   expect(await appState<number | null>(page, 'app.seed')).not.toBeNull();
 });
 
 test('sin mapa propio, «Aleatorio» no pregunta', async ({ page }) => {
   await openApp(page);
-  let asked = false;
-  page.on('dialog', (d) => {
-    asked = true;
-    void d.dismiss();
-  });
   const before = await appState<number>(page, 'app.seed');
   await menuAction(page, 'random-planet');
-  expect(asked).toBe(false);
+  await expect(page.getByTestId('confirm-dialog')).toHaveCount(0);
   expect(await appState<number>(page, 'app.seed')).not.toBe(before);
 });
 
 test('pide confirmación antes de abrir un proyecto sobre el trabajo actual', async ({ page }) => {
   await openApp(page);
   await drawPath(page, 'route', [[0.2, 0.5], [0.3, 0.45]]);
-  let asked = false;
-  page.once('dialog', (d) => {
-    asked = true;
-    void d.dismiss();
-  });
-  const chooser = page.waitForEvent('filechooser', { timeout: 1000 }).catch(() => null);
+  const chooser = page.waitForEvent('filechooser', { timeout: 1500 }).catch(() => null);
   await menuAction(page, 'open-project');
-  expect(asked).toBe(true);
+  await answer(page, false);
   expect(await chooser).toBeNull();
   expect(await appState<number>(page, 'app.project.layers[2].items.length')).toBe(1);
 });
@@ -280,4 +273,25 @@ test('la cuadrícula de meridianos y paralelos se dibuja en el mapa y se guarda'
   await page.waitForFunction(() => (window as any).__app?.isReady);
   expect(await appState<boolean>(page, 'app.project.settings.grid')).toBe(true);
   expect(await appState<number>(page, 'app.project.settings.gridStep')).toBe(45);
+});
+
+test('borrar una capa con elementos pregunta en un diálogo propio (Esc cancela)', async ({ page }) => {
+  await openApp(page);
+  await drawPath(page, 'route', [[0.2, 0.5], [0.3, 0.45]]);
+  const routes = page.locator('[data-testid=layer][data-layer-type=routes]');
+  const count = () => appState<number>(page, 'app.project.layers.length');
+  const before = await count();
+  await routes.getByTestId('layer-delete').click();
+  const dialog = page.getByTestId('confirm-dialog');
+  await expect(dialog).toContainText('Rutas');
+  await expect(dialog.getByTestId('confirm-cancel')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  expect(await count()).toBe(before);
+  await routes.getByTestId('layer-delete').click();
+  await answer(page, true);
+  expect(await count()).toBe(before - 1);
+  // It can be undone.
+  await page.getByTestId('undo').click();
+  expect(await count()).toBe(before);
 });

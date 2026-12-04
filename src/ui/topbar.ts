@@ -39,12 +39,12 @@ export class Topbar {
 
     const fileMenu = menuButton(withIcon('file', t('Archivo')), [
       { label: t('Nuevo mapa'), icon: 'file-plus', testid: 'new-project', title: t('Empezar un mapa nuevo'), onSelect: () => void app.newProject() },
-      { label: t('Abrir proyecto…'), icon: 'folder-open', hint: 'Ctrl+O', testid: 'open-project', title: t('Abrir proyecto (.json)'), onSelect: () => this.openProject() },
+      { label: t('Abrir proyecto…'), icon: 'folder-open', hint: 'Ctrl+O', testid: 'open-project', title: t('Abrir proyecto (.json)'), onSelect: () => void this.openProject() },
       { label: t('Guardar proyecto'), icon: 'device-floppy', hint: 'Ctrl+S', testid: 'save-project', title: t('Guardar proyecto (.json)'), onSelect: () => app.saveProject() },
       { label: t('Versiones guardadas…'), icon: 'history', testid: 'versions', title: t('Guardar una copia con nombre del mapa en este navegador, o volver a una'), onSelect: () => void app.versions.open() },
       null,
-      { label: t('Subir imagen del mapa…'), icon: 'upload', testid: 'upload-image', title: t('Subir un mapa equirectangular (proporción 2:1)'), onSelect: () => this.uploadImage() },
-      { label: t('Planeta aleatorio'), icon: 'dice-5', testid: 'random-planet', title: t('Generar un planeta aleatorio'), onSelect: () => app.randomPlanet() },
+      { label: t('Subir imagen del mapa…'), icon: 'upload', testid: 'upload-image', title: t('Subir un mapa equirectangular (proporción 2:1)'), onSelect: () => void this.uploadImage() },
+      { label: t('Planeta aleatorio'), icon: 'dice-5', testid: 'random-planet', title: t('Generar un planeta aleatorio'), onSelect: () => void app.randomPlanet() },
     ], { testid: 'file-menu', title: t('Archivo') });
     const exports = app.exports;
     const exportMenu = menuButton(withIcon('download', t('Exportar')), [
@@ -65,7 +65,7 @@ export class Topbar {
         h('div', { class: 'brand', title: 'Globe Map Editor' }, icon('world', 22), h('span', { class: 'brand-name' }, 'Globe Map Editor')),
         this.projectName,
         fileMenu,
-        h('button', { class: 'upload', testid: 'upload', onclick: () => this.uploadImage(), title: t('Subir un mapa equirectangular (proporción 2:1)') }, ...withIcon('upload', t('Subir mapa'))),
+        h('button', { class: 'upload', testid: 'upload', onclick: () => void this.uploadImage(), title: t('Subir un mapa equirectangular (proporción 2:1)') }, ...withIcon('upload', t('Subir mapa'))),
         this.imageInput,
         this.projectInput,
       ),
@@ -79,12 +79,12 @@ export class Topbar {
   }
 
   /** "File → Open project…" (Ctrl+O), after asking if there is work it would replace. */
-  openProject(): void {
-    if (this.app.confirmReplaceProject()) this.projectInput.click();
+  async openProject(): Promise<void> {
+    if (await this.app.confirmReplaceProject()) this.projectInput.click();
   }
 
-  private uploadImage(): void {
-    if (this.app.confirmReplaceImage()) this.imageInput.click();
+  private async uploadImage(): Promise<void> {
+    if (await this.app.confirmReplaceImage()) this.imageInput.click();
   }
 
   /** Light, dark or automatic (the system's) colours. The button shows the current choice. */

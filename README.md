@@ -156,7 +156,7 @@ The uploaded map and all edits are saved in the browser (IndexedDB) and come bac
 
 The `.globe.json` project file is the real backup: keep it wherever you like, and **File → Open project** brings it back here or on another device.
 
-Actions that cannot be undone ask for confirmation: replacing your map, opening another project, starting a new one and deleting the GIF. Everything else can be undone with Ctrl+Z.
+Actions that cannot be undone ask first, in the app's own dialog: replacing your map, opening another project, starting a new one, deleting a saved version and deleting the GIF. Deleting a layer that has items asks too. Everything else can be undone with Ctrl+Z.
 
 ### Saved versions
 
@@ -283,7 +283,7 @@ Plain TypeScript and DOM, no UI framework. In `src/`:
 | `model.ts` | The project's data, its defaults, and reading files safely (every value checked and limited). |
 | `render.ts`, `svg-export.ts` | Drawing the layers, scale bar, title and legend onto a canvas, or as SVG. |
 | `views/` | The flat map (2D canvas) and the globe (three.js). |
-| `ui/` | The interface, one module per part: `topbar`, `toolbar`, `viewport`, `shell` (side panels, drawers, tabs), `layers-panel`, `props-panel`, `measure-panel`, `planet-panel`, `decorations-panel` (title and legend), `gif-panel`, `exports`, `versions-dialog`, `help`, `keyboard`. Each owns its elements and has a `refresh()`. |
+| `ui/` | The interface, one module per part: `topbar`, `toolbar`, `viewport`, `shell` (side panels, drawers, tabs), `layers-panel`, `props-panel`, `measure-panel`, `planet-panel`, `decorations-panel` (title and legend), `gif-panel`, `exports`, `versions-dialog`, `confirm` (the app's own confirmation dialog: the browser's `confirm()` is not used), `help`, `keyboard`. Each owns its elements and has a `refresh()`. |
 | `autosave.ts`, `backup.ts`, `versions.ts`, `storage.ts` | Keeping the work in the browser (IndexedDB), the backup reminders, saved versions. |
 | `tips.ts` | First-time tips and notices. |
 | `geo.ts`, `units.ts`, `wand.ts`, `fonts.ts`, `gif.ts`, `procedural.ts`… | Self-contained helpers (spherical geometry, units, the magic wand, Google Fonts, GIF encoding, the random planet). |
