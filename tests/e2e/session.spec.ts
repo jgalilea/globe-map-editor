@@ -18,7 +18,7 @@ test('al recargar se recupera el mapa subido y todas las ediciones', async ({ pa
   await page.getByTestId('centre-lon').press('Enter');
   // Let the debounced autosave run, as a user would before pressing F5.
   await page.waitForTimeout(800);
-  await page.evaluate(() => (window as any).__app.saved);
+  await page.evaluate(() => (window as any).__app.autosave.saved);
 
   await page.reload();
   await page.waitForFunction(() => (window as any).__app?.isReady);
@@ -42,7 +42,7 @@ test('«Nuevo» empieza de cero y ya no se recupera lo anterior', async ({ page 
   await menuAction(page, 'new-project');
   expect(await appState<number>(page, 'app.project.layers[2].items.length')).toBe(0);
   await page.waitForTimeout(800);
-  await page.evaluate(() => (window as any).__app.saved);
+  await page.evaluate(() => (window as any).__app.autosave.saved);
   await page.reload();
   await page.waitForFunction(() => (window as any).__app?.isReady);
   expect(await appState<number>(page, 'app.project.layers[2].items.length')).toBe(0);
@@ -231,7 +231,7 @@ test('al recargar no aparece otro mapa antes del guardado', async ({ page }) => 
   await page.getByTestId('file-input').setInputFiles({ name: 'Reino.png', mimeType: 'image/png', buffer: png });
   await expect(page.getByTestId('toast').first()).toContainText('800×400');
   await page.waitForTimeout(800);
-  await page.evaluate(() => (window as any).__app.saved);
+  await page.evaluate(() => (window as any).__app.autosave.saved);
 
   // From the very start of the reloaded page, note what the map shows when it first appears.
   await page.addInitScript(() => {
@@ -275,7 +275,7 @@ test('la cuadrícula de meridianos y paralelos se dibuja en el mapa y se guarda'
   expect(await appState<number>(page, 'app.project.settings.gridStep')).toBe(45);
   // Saved with the project.
   await page.waitForTimeout(800);
-  await page.evaluate(() => (window as any).__app.saved);
+  await page.evaluate(() => (window as any).__app.autosave.saved);
   await page.reload();
   await page.waitForFunction(() => (window as any).__app?.isReady);
   expect(await appState<boolean>(page, 'app.project.settings.grid')).toBe(true);

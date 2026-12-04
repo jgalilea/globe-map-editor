@@ -20,7 +20,7 @@ test('los ajustes del globo sobreviven a una recarga en vista globo', async ({ p
   await planetPanel(page, 'Globo');
   await page.getByTestId('globe-axis').check();
   await page.waitForTimeout(800);
-  await page.evaluate(() => (window as any).__app.saved);
+  await page.evaluate(() => (window as any).__app.autosave.saved);
   await page.reload();
   await page.waitForFunction(() => (window as any).__app?.isReady);
   expect(await appState<string>(page, 'app.view')).toBe('globe');

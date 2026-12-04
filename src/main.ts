@@ -16,7 +16,7 @@ const app = new App(document.getElementById('app')!);
 void app.init();
 // Save right away when the page is hidden or closed.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') void app.saveNow();
+  if (document.visibilityState === 'hidden') void app.autosave.saveNow();
 });
 
 // Offline support: the service worker precaches the whole app after the first visit.

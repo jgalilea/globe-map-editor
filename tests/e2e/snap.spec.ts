@@ -100,7 +100,7 @@ test('un vértice arrastrado se pega a otra región; sin imán, no', async ({ pa
   expect(first.u).not.toBe(0.5);
   // The choice is kept for next time.
   await page.waitForTimeout(800);
-  await page.evaluate(() => (window as any).__app.saveNow());
+  await page.evaluate(() => (window as any).__app.autosave.saveNow());
   await page.reload();
   await page.waitForFunction(() => (window as any).__app?.isReady);
   expect(await appState<boolean>(page, 'app.editor.snapEnabled')).toBe(false);

@@ -11,8 +11,8 @@ async function areaVsWhole(page: Page): Promise<number> {
     const app = (window as any).__app;
     app.project.settings.showScale = false;
     const a = app.project.settings.exportArea;
-    const part = app.exportAreaCanvas() as HTMLCanvasElement;
-    const whole = app.exportMapCanvas(2048) as HTMLCanvasElement;
+    const part = app.exports.areaCanvas() as HTMLCanvasElement;
+    const whole = app.exports.mapCanvas(2048) as HTMLCanvasElement;
     const W = whole.width;
     const H = whole.height;
     const small = (draw: (ctx: CanvasRenderingContext2D) => void) => {
@@ -91,7 +91,7 @@ test('una zona que cruza el antimeridiano se exporta entera', async ({ page }) =
   await page.evaluate(() => {
     const app = (window as any).__app;
     app.project.settings.exportArea = { u0: 0.9, u1: 1.1, v0: 0.3, v1: 0.6 };
-    app.startAreaExport();
+    app.exports.startArea();
   });
   expect(await areaVsWhole(page)).toBeLessThan(6);
 });

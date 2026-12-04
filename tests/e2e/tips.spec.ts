@@ -58,7 +58,7 @@ test('consejos de primera vez: uno cada vez, una sola vez, y se pueden apagar', 
   await page.waitForFunction(() => (window as any).__app?.isReady);
   await skipGap(page);
   await page.getByTestId('tool-route').click();
-  await page.evaluate(() => (window as any).__app.offerExportTip());
+  await page.evaluate(() => (window as any).__app.exports.offerTip());
   await expect(tip).toBeHidden();
   expect(await appState<boolean>(page, 'app.tips.element.hidden')).toBe(true);
 });
@@ -68,13 +68,13 @@ test('el consejo tras exportar no sale si ya hay título o leyenda', async ({ pa
   await page.evaluate(() => {
     const app = (window as any).__app;
     app.project.settings.legend.show = true;
-    app.offerExportTip();
+    app.exports.offerTip();
   });
   await expect(page.getByTestId('tip')).toBeHidden();
   await page.evaluate(() => {
     const app = (window as any).__app;
     app.project.settings.legend.show = false;
-    app.offerExportTip();
+    app.exports.offerTip();
   });
   await expect(page.getByTestId('tip')).toHaveAttribute('data-tip', 'legend');
 });

@@ -143,7 +143,7 @@ test('una fuente de Google ya usada funciona sin conexión', async ({ page, cont
   await page.getByTestId('label-font').selectOption({ label: 'Cinzel' });
   await expect(page.getByTestId('font-status')).toContainText('se guarda para usarla sin conexión');
   await page.waitForTimeout(800);
-  await page.evaluate(() => (window as any).__app.saved);
+  await page.evaluate(() => (window as any).__app.autosave.saved);
   // From now on Google is unreachable: only the service worker's copy can be used.
   await context.unrouteAll();
   let network = 0;

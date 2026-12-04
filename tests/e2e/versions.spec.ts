@@ -74,8 +74,8 @@ test('las versiones comparten la imagen del mapa y la borran con la última', as
     );
   await page.evaluate(async () => {
     const app = (window as any).__app;
-    await app.saveNamedVersion('a');
-    await app.saveNamedVersion('b');
+    await app.versions.save('a');
+    await app.versions.save('b');
   });
   let k = await keys();
   expect(k.filter((x) => x.startsWith('version-image:'))).toHaveLength(1);

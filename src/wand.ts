@@ -238,6 +238,9 @@ export interface WandOptions {
   maxPoints?: number;
 }
 
+/** What the wand starts with (and what its reset button goes back to). */
+export const DEFAULT_WAND: Readonly<WandOptions> = { tolerance: 50, detail: 3, fillHoles: true, maxPoints: 200 };
+
 export interface WandResult {
   points: UV[];
   /** Fraction of the map surface (in pixels) that was selected. */

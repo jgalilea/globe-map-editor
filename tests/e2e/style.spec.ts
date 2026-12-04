@@ -20,7 +20,7 @@ test('copiar estilo de una región y pegarlo en otras dos (botones y Ctrl+Alt)',
     e.setTool('select');
     e.select(a.id);
     app.commit();
-    app.refreshProps();
+    app.props.refresh();
     return [a.id, b.id, c.id];
   });
   await expect(page.getByTestId('paste-style')).toHaveCount(0);

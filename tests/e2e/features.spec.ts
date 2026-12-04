@@ -68,7 +68,7 @@ test('una ruta que cruza el borde se dibuja también por el otro lado y se puede
 test('la imagen del globo se genera aunque se esté en vista plana', async ({ page }) => {
   await openApp(page);
   expect(await appState<string>(page, 'app.view')).toBe('flat');
-  const url = await appState<string>(page, 'app.globePngDataUrl(256)');
+  const url = await appState<string>(page, 'app.exports.globePngDataUrl(256)');
   const centre = await pixelOf(page, url, 128, 128);
   expect(centre[0] + centre[1] + centre[2]).toBeGreaterThan(60); // planet, not the dark background
   const [dl] = await Promise.all([page.waitForEvent('download'), menuAction(page, 'export-globe')]);
@@ -100,10 +100,10 @@ test('el globo indica dónde está el norte y puede mostrar el eje', async ({ pa
   await expect(page.getByTestId('globe-axis')).not.toBeChecked();
   await page.evaluate(() => (window as any).__app.globe.applySettings({ tilt: 0 }));
   const top = (url: string) => pixelOf(page, url, 200, 31);
-  const without = await top(await appState<string>(page, 'app.globePngDataUrl(400)'));
+  const without = await top(await appState<string>(page, 'app.exports.globePngDataUrl(400)'));
   await page.getByTestId('globe-axis').check();
   expect(await appState<boolean>(page, 'app.globe.settings.showAxis')).toBe(true);
-  const withAxis = await top(await appState<string>(page, 'app.globePngDataUrl(400)'));
+  const withAxis = await top(await appState<string>(page, 'app.exports.globePngDataUrl(400)'));
   expect(withAxis).not.toEqual(without);
   expect(withAxis[0]).toBeGreaterThan(withAxis[2]); // red north half
 });
@@ -125,7 +125,7 @@ test('el GIF generado se puede eliminar', async ({ page }) => {
   await page.getByTestId('gif-delete').click();
   await expect(page.getByTestId('gif-preview')).toHaveCount(0);
   await expect(page.getByTestId('gif-download')).toHaveCount(0);
-  expect(await appState<unknown>(page, 'app.lastGif')).toBeNull();
+  expect(await appState<unknown>(page, 'app.gifPanel.lastGif')).toBeNull();
   await expect(page.getByTestId('gif-create')).toBeVisible();
 });
 
@@ -158,7 +158,7 @@ test('los sliders aceptan un valor exacto', async ({ page }) => {
 test('la escala se puede personalizar', async ({ page }) => {
   await openApp(page);
   const corner = () => page.evaluate(() => {
-    const c = (window as any).__app.exportMapCanvas(2048) as HTMLCanvasElement;
+    const c = (window as any).__app.exports.mapCanvas(2048) as HTMLCanvasElement;
     return Array.from(c.getContext('2d')!.getImageData(16, c.height - 16, 1, 1).data);
   });
   const withBox = await corner();
@@ -266,7 +266,7 @@ test('el mapa se exporta como SVG: capas en grupos, textos como texto, igual que
   // It is valid SVG, and drawn it looks like the PNG export.
   const diff = await page.evaluate(async (text) => {
     const app = (window as any).__app;
-    const png = app.exportMapCanvas(1024) as HTMLCanvasElement;
+    const png = app.exports.mapCanvas(1024) as HTMLCanvasElement;
     const img = new Image();
     img.src = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' }));
     await img.decode();

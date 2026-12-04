@@ -52,7 +52,7 @@ test('el trabajo está solo en el navegador: se avisa una vez, se pide conservar
 
   // The count is kept with the work; the notice is not shown again in this browser.
   await edits(page, 5);
-  await page.evaluate(() => (window as any).__app.saveNow());
+  await page.evaluate(() => (window as any).__app.autosave.saveNow());
   await page.reload();
   await page.waitForFunction(() => (window as any).__app?.isReady);
   expect(await appState<number>(page, 'app.backup.state.changes')).toBe(5);

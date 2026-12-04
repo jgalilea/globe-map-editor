@@ -271,6 +271,25 @@ The end-to-end tests also run the app on emulated phones and tablets.
 
 Built with TypeScript, Vite, three.js, gifenc and [Tabler Icons](https://tabler.io/icons). The icons are bundled into the build, so they work offline.
 
+### Code layout
+
+Plain TypeScript and DOM, no UI framework. In `src/`:
+
+| Where | What |
+|---|---|
+| `main.ts` | Entry point: theme, language, the app, the offline service worker. |
+| `app.ts` | The `App`: the project and its map image, undo history, the composite (the map with every layer drawn on it), loading and saving. It builds the interface modules and tells them to refresh. |
+| `editor.ts` | Everything done with the pointer on the map: tools, selection, dragging, drawing, magnet. Talks to the app through the `EditorHost` interface. |
+| `model.ts` | The project's data, its defaults, and reading files safely (every value checked and limited). |
+| `render.ts`, `svg-export.ts` | Drawing the layers, scale bar, title and legend onto a canvas, or as SVG. |
+| `views/` | The flat map (2D canvas) and the globe (three.js). |
+| `ui/` | The interface, one module per part: `topbar`, `toolbar`, `viewport`, `shell` (side panels, drawers, tabs), `layers-panel`, `props-panel`, `measure-panel`, `planet-panel`, `decorations-panel` (title and legend), `gif-panel`, `exports`, `versions-dialog`, `help`, `keyboard`. Each owns its elements and has a `refresh()`. |
+| `autosave.ts`, `backup.ts`, `versions.ts`, `storage.ts` | Keeping the work in the browser (IndexedDB), the backup reminders, saved versions. |
+| `tips.ts` | First-time tips and notices. |
+| `geo.ts`, `units.ts`, `wand.ts`, `fonts.ts`, `gif.ts`, `procedural.ts`… | Self-contained helpers (spherical geometry, units, the magic wand, Google Fonts, GIF encoding, the random planet). |
+
+Every text shown is written in Spanish inside `t('…')`; `i18n-en.ts` has the English for each.
+
 ### Continuous integration
 
 On every push and pull request, `.github/workflows/ci.yml` runs:

@@ -7,7 +7,7 @@ import { REFERENCE_WIDTH, measureLabel, measureRegionLabel, regionLabelAt } from
 import { formatArea, formatDistance, resolveUnit } from './units';
 import type { Bounds, MapView } from './views/types';
 import type { Frame } from './render';
-import { wandRegion, type Pixels, type WandOptions } from './wand';
+import { DEFAULT_WAND, wandRegion, type Pixels, type WandOptions } from './wand';
 
 /** `area`: choosing the part of the map to export (not in the toolbar; from the Export menu). */
 export type Tool = 'select' | 'label' | 'route' | 'region' | 'wand' | 'measure' | 'area';
@@ -116,7 +116,7 @@ export class Editor {
   /** The point the pointer would stick to now, shown with a ring. */
   private snapHint: { view: MapView; snap: Snap } | null = null;
   labelPreset: LabelPreset = 'city';
-  wandOptions: WandOptions = { tolerance: 50, detail: 3, fillHoles: true, maxPoints: 200 };
+  wandOptions: WandOptions = { ...DEFAULT_WAND };
   hover: { view: MapView; uv: UV | null; x: number; y: number } | null = null;
   private drag: Drag | null = null;
   private down: { x: number; y: number; view: MapView; id: number } | null = null;
