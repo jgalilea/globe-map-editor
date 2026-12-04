@@ -81,7 +81,11 @@ test('las opciones de cada herramienta aparecen sobre el mapa solo con esa herra
   await page.getByTestId('tool-wand').click();
   await expect(page.getByTestId('wand-tolerance')).toBeVisible();
   await expect(page.getByTestId('label-options')).toBeHidden();
+  // Routes and regions: the magnet.
   await page.getByTestId('tool-route').click();
+  await expect(page.getByTestId('snap')).toBeVisible();
+  await expect(page.getByTestId('wand-options')).toBeHidden();
+  await page.getByTestId('tool-measure').click();
   await expect(page.getByTestId('tool-options')).toBeHidden();
 });
 

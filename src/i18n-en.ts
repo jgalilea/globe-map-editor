@@ -483,4 +483,9 @@ export const EN: Record<string, string> = {
   'Doble clic en la lista de capas': 'Double-click in the layer list',
   'Ver ese elemento en el mapa': 'Show that item on the map',
   'Botón del panel de propiedades: lleva el mapa a lo seleccionado': 'Button in the properties panel: takes the map to the selection',
+  'Los puntos se pegan a los vértices y bordes de otras regiones y rutas, y siguen el borde entre dos puntos pegados a él. Alt al hacer clic: sin imán.': 'Points stick to the vertices and edges of other regions and routes, and follow the border between two points stuck to it. Alt+click: no magnet.',
+  'Imán': 'Magnet',
+  'Alt al dibujar o arrastrar': 'Alt while drawing or dragging',
+  'Sin imán: el punto no se pega a otras regiones ni rutas': "No magnet: the point doesn't stick to other regions or routes",
+  'Sobre el mapa, al dibujar: los puntos se pegan a otras regiones y rutas y siguen su borde': 'Over the map, while drawing: points stick to other regions and routes and follow their border',
 };

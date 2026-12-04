@@ -47,6 +47,19 @@ interface Drag {
   box?: { x0: number; y0: number; x1: number; y1: number };
 }
 
+/**
+ * A point of another route or region that a new or dragged point sticks to: vertex `index`
+ * (t = 0) or the edge from `index` to the next vertex, `t` of the way along.
+ */
+export interface Snap {
+  id: string;
+  index: number;
+  t: number;
+  at: UV;
+  /** Where it is on screen (for the marker). */
+  screen: XY;
+}
+
 /** What Ctrl+C keeps: plain copies of the items and the layer each came from. */
 export interface Clipboard {
   items: Item[];
@@ -66,6 +79,9 @@ const TOUCH_HIT_R = 22;
 const TOUCH_CLICK_SLOP = 12;
 /** Touch and hold a vertex this long to delete it (the touch version of Alt+click). */
 const LONG_PRESS_MS = 600;
+/** How close (screen pixels) a point must be to another item's vertex or edge to stick to it. */
+const SNAP_R = 9;
+const TOUCH_SNAP_R = 16;
 
 export class Editor {
   tool: Tool = 'select';
@@ -77,7 +93,16 @@ export class Editor {
   additive = false;
   clipboard: Clipboard | null = null;
   drawing: UV[] = [];
+  /**
+   * For each point of `drawing`: what it stuck to, or 'traced' for the points added along a
+   * border between two stuck points (taken back together with the point after them).
+   */
+  private drawSnaps: Array<Snap | null | 'traced'> = [];
   measure: UV[] = [];
+  /** Magnet: new and dragged points stick to the vertices and edges of other routes and regions. */
+  snapEnabled = true;
+  /** The point the pointer would stick to now, shown with a ring. */
+  private snapHint: { view: MapView; snap: Snap } | null = null;
   labelPreset: LabelPreset = 'city';
   wandOptions: WandOptions = { tolerance: 50, detail: 3, fillHoles: true, maxPoints: 200 };
   hover: { view: MapView; uv: UV | null; x: number; y: number } | null = null;
@@ -136,6 +161,7 @@ export class Editor {
     );
     el.addEventListener('pointerleave', () => {
       this.hover = null;
+      this.snapHint = null;
       this.host.cursorMoved(null);
       this.host.redrawOverlay();
     });
@@ -153,6 +179,7 @@ export class Editor {
     if (this.tool === tool) return;
     if (this.drawing.length) this.finishDrawing();
     this.tool = tool;
+    this.snapHint = null;
     if (tool !== 'measure') this.measure = [];
     this.host.measureChanged();
     this.host.toolChanged();
@@ -310,8 +337,13 @@ export class Editor {
 
   /** Removes the last point of the path being drawn (or of the measurement). */
   undoPoint(): void {
-    if (this.drawing.length) this.drawing.pop();
-    else if (this.measure.length) {
+    if (this.drawing.length) {
+      // A point that traced a border takes the traced points with it.
+      do {
+        this.drawing.pop();
+        this.drawSnaps.pop();
+      } while (this.drawSnaps[this.drawSnaps.length - 1] === 'traced');
+    } else if (this.measure.length) {
       this.measure.pop();
       this.host.measureChanged();
     }
@@ -340,16 +372,162 @@ export class Editor {
    * line goes straight across the map. On the globe (or without a view) they take the
    * shortest way, which may cross the antimeridian.
    */
-  addPoint(uv: UV, view?: MapView): void {
+  addPoint(uv: UV, view?: MapView, snap: Snap | null = null): void {
     const p = { u: uv.u, v: clampV(uv.v) };
-    const list = this.tool === 'measure' ? this.measure : this.drawing;
+    const measuring = this.tool === 'measure';
+    const list = measuring ? this.measure : this.drawing;
     if (!list.length) {
       this.drawShift = Math.floor(p.u);
       list.push({ u: p.u - this.drawShift, v: p.v });
-    } else if (view?.kind === 'flat') list.push({ u: this.flatU(view, list[list.length - 1], p), v: p.v });
-    else list.push(unwrapNear(list[list.length - 1], p));
-    if (this.tool === 'measure') this.host.measureChanged();
+      if (!measuring) this.drawSnaps = [snap];
+    } else {
+      if (!measuring) {
+        // Two points in a row on the same border: follow it between them.
+        const prev = this.drawSnaps[this.drawSnaps.length - 1];
+        if (snap && prev && prev !== 'traced' && prev.id === snap.id) {
+          for (const q of this.traceBetween(prev, snap)) {
+            list.push(unwrapNear(list[list.length - 1], q));
+            this.drawSnaps.push('traced');
+          }
+        }
+      }
+      // A point stuck to something goes exactly there; else, on the flat map, where it is seen.
+      if (view?.kind === 'flat' && !snap) list.push({ u: this.flatU(view, list[list.length - 1], p), v: p.v });
+      else list.push(unwrapNear(list[list.length - 1], p));
+      if (!measuring) this.drawSnaps.push(snap);
+    }
+    if (measuring) this.host.measureChanged();
     this.host.redrawOverlay();
+  }
+
+  /**
+   * The vertices of a route or region strictly between two points stuck to it, the shorter
+   * way round for a region.
+   */
+  traceBetween(a: Snap, b: Snap): UV[] {
+    const item = findItem(this.project, a.id)?.item;
+    if (!item || item.kind === 'label' || a.id !== b.id) return [];
+    const pts = item.points;
+    const n = pts.length;
+    const pa = a.index + a.t;
+    const pb = b.index + b.t;
+    if (Math.abs(pa - pb) < 1e-9) return [];
+    const walk = (dir: 1 | -1): number[] => {
+      const out: number[] = [];
+      if (item.kind === 'route') {
+        if ((pb - pa) * dir < 0) return [];
+        for (let k = dir > 0 ? Math.floor(pa) + 1 : Math.ceil(pa) - 1; dir > 0 ? k < pb : k > pb; k += dir) out.push(k);
+        return out;
+      }
+      const end = dir > 0 ? (pb > pa ? pb : pb + n) : pb < pa ? pb : pb - n;
+      for (let k = dir > 0 ? Math.floor(pa) + 1 : Math.ceil(pa) - 1; dir > 0 ? k < end : k > end; k += dir) out.push(((k % n) + n) % n);
+      return out;
+    };
+    const length = (idx: number[]) => {
+      const path = [a.at, ...idx.map((k) => pts[k]), b.at];
+      let sum = 0;
+      for (let i = 1; i < path.length; i++) sum += Math.hypot(unwrapNear(path[i - 1], path[i]).u - path[i - 1].u, path[i].v - path[i - 1].v);
+      return sum;
+    };
+    const fwd = walk(1);
+    const bwd = walk(-1);
+    const best = item.kind === 'route' ? (fwd.length ? fwd : bwd) : length(fwd) <= length(bwd) ? fwd : bwd;
+    return best.map((k) => ({ ...pts[k] }));
+  }
+
+  /**
+   * The nearest vertex (or, failing that, edge) of a visible route or region within reach of
+   * a screen position. Locked layers count: they are what one usually draws against.
+   */
+  findSnap(view: MapView, pos: XY, excludeId: string | null = null): Snap | null {
+    if (!this.snapEnabled) return null;
+    const R = this.coarse ? TOUCH_SNAP_R : SNAP_R;
+    let vertex: Snap | null = null;
+    let vd = R;
+    let edge: Snap | null = null;
+    let ed = R * 0.8;
+    // Only items whose box is within reach of the pointer are looked at closely (projecting
+    // every point on every move was slow on the globe with large wand regions).
+    const here = view.screenToUV(pos.x, pos.y);
+    if (!here) return null;
+    const k = this.screenScale(view, here) || 1;
+    const W = this.host.compositeWidth();
+    const reachV = (2 * R) / k / (W / 2);
+    const reachU = (2 * R) / k / W / Math.max(0.05, Math.cos((here.v - 0.5) * Math.PI));
+    const near = (pts: UV[]) => {
+      let u0 = Infinity;
+      let u1 = -Infinity;
+      let v0 = Infinity;
+      let v1 = -Infinity;
+      const ref = pts[0];
+      for (const p of pts) {
+        const u = unwrapNear(ref, p).u;
+        if (u < u0) u0 = u;
+        if (u > u1) u1 = u;
+        if (p.v < v0) v0 = p.v;
+        if (p.v > v1) v1 = p.v;
+      }
+      if (here.v < v0 - reachV || here.v > v1 + reachV) return false;
+      const hu = unwrapNear({ u: (u0 + u1) / 2, v: here.v }, here).u;
+      return u1 - u0 > 0.9 || (hu >= u0 - reachU && hu <= u1 + reachU);
+    };
+    const saved = this.copy;
+    // On the globe a straight edge on the map is curved on screen: test it in short pieces.
+    const pieces = (a: UV, b: UV) => (view.kind === 'globe' ? Math.max(1, Math.ceil(Math.hypot(b.u - a.u, b.v - a.v) / 0.01)) : 1);
+    try {
+      for (const layer of this.project.layers) {
+        if (!layer.visible || layer.type === 'labels') continue;
+        for (const item of layer.items) {
+          if (item.kind === 'label' || item.id === excludeId || !near(item.points)) continue;
+          const pts = item.points;
+          const n = pts.length;
+          const ref = pts[0].u;
+          const segs = item.kind === 'region' ? n : n - 1;
+          for (const c of view.copies()) {
+            this.copy = c;
+            const scr = pts.map((p) => this.scr(view, p, ref));
+            for (let i = 0; i < n; i++) {
+              const s = scr[i];
+              if (!s) continue;
+              const d = Math.hypot(s.x - pos.x, s.y - pos.y);
+              if (d < vd) {
+                vd = d;
+                vertex = { id: item.id, index: i, t: 0, at: { ...pts[i] }, screen: s };
+              }
+            }
+            if (vertex) continue;
+            for (let i = 0; i < segs; i++) {
+              const a = pts[i];
+              const b = unwrapNear(a, pts[(i + 1) % n]);
+              const m = pieces(a, b);
+              let prev = m === 1 ? scr[i] : this.scr(view, a, ref);
+              for (let j = 0; j < m; j++) {
+                const t1 = (j + 1) / m;
+                const next = m === 1 ? this.scr(view, pts[(i + 1) % n], ref) : this.scr(view, { u: a.u + (b.u - a.u) * t1, v: a.v + (b.v - a.v) * t1 }, ref);
+                if (prev && next) {
+                  const dx = next.x - prev.x;
+                  const dy = next.y - prev.y;
+                  const len2 = dx * dx + dy * dy;
+                  const tt = len2 ? Math.max(0, Math.min(1, ((pos.x - prev.x) * dx + (pos.y - prev.y) * dy) / len2)) : 0;
+                  const x = prev.x + dx * tt;
+                  const y = prev.y + dy * tt;
+                  const d = Math.hypot(x - pos.x, y - pos.y);
+                  const t = (j + tt) / m;
+                  if (d < ed && t > 1e-6 && t < 1 - 1e-6) {
+                    ed = d;
+                    edge = { id: item.id, index: i, t, at: { u: a.u + (b.u - a.u) * t, v: a.v + (b.v - a.v) * t }, screen: { x, y } };
+                  }
+                }
+                prev = next;
+              }
+            }
+          }
+        }
+      }
+    } finally {
+      this.copy = saved;
+    }
+    return vertex ?? edge;
   }
 
   /**
@@ -368,8 +546,16 @@ export class Editor {
 
   finishDrawing(): Item | null {
     const pts = this.drawing;
-    this.drawing = [];
     const kind = this.tool === 'route' ? 'route' : this.tool === 'region' ? 'region' : null;
+    // A region that starts and ends on the same border is closed along it.
+    const first = this.drawSnaps[0];
+    const last = this.drawSnaps[this.drawSnaps.length - 1];
+    if (kind === 'region' && pts.length >= 3 && first && last && first !== 'traced' && last !== 'traced' && first.id === last.id) {
+      for (const q of this.traceBetween(last, first)) pts.push(unwrapNear(pts[pts.length - 1], q));
+    }
+    this.drawing = [];
+    this.drawSnaps = [];
+    this.snapHint = null;
     if (!kind || pts.length < (kind === 'route' ? 2 : 3)) {
       this.host.redrawOverlay();
       return null;
@@ -760,13 +946,22 @@ export class Editor {
           d.kind = 'vertex';
           d.original = item.points.map((p) => ({ ...p }));
         }
-        // Follow the pointer continuously from where the vertex is now.
-        const p = unwrapNear(item.points[d.index], uv);
+        // Follow the pointer continuously from where the vertex is now; the magnet may hold it
+        // on another item's vertex or edge (Alt lets go).
+        const snap = _e.altKey ? null : this.findSnap(view, pos, item.id);
+        this.snapHint = snap ? { view, snap } : null;
+        const p = unwrapNear(item.points[d.index], snap ? snap.at : uv);
         item.points[d.index] = { u: p.u, v: clampV(p.v) };
         this.normalisePoints(item.points);
       }
       this.host.changed();
       return;
+    }
+    if (this.tool === 'route' || this.tool === 'region') {
+      const snap = _e.altKey ? null : this.findSnap(view, pos);
+      const had = this.snapHint;
+      this.snapHint = snap ? { view, snap } : null;
+      if (had || snap) this.host.redrawOverlay();
     }
     if (this.drawing.length || this.measure.length) this.host.redrawOverlay();
   }
@@ -779,6 +974,7 @@ export class Editor {
 
   private endDrag(view: MapView): void {
     clearTimeout(this.longPress);
+    this.snapHint = null;
     view.setNavigationEnabled(true);
     const d = this.drag;
     this.drag = null;
@@ -829,11 +1025,11 @@ export class Editor {
     if (!down || down.view !== view || e.button !== 0) return;
     if (Math.hypot(pos.x - down.x, pos.y - down.y) > (this.coarse ? TOUCH_CLICK_SLOP : CLICK_SLOP)) return;
     const uv = view.screenToUV(pos.x, pos.y);
-    this.click(view, pos, uv, e.shiftKey);
+    this.click(view, pos, uv, e.shiftKey, e.altKey);
   }
 
   /** A click (no drag) at a screen position. Shift adds to the selection. Public for tests. */
-  click(view: MapView, pos: XY, uv: UV | null, shift = false): void {
+  click(view: MapView, pos: XY, uv: UV | null, shift = false, free = false): void {
     switch (this.tool) {
       case 'select': {
         const hit = this.hitItem(view, pos, uv)?.id ?? null;
@@ -861,7 +1057,9 @@ export class Editor {
             return;
           }
         }
-        this.addPoint(uv, view);
+        // Alt: no magnet for this point.
+        const snap = free ? null : this.findSnap(view, pos);
+        this.addPoint(snap ? snap.at : uv, view, snap);
         break;
       }
       case 'wand':
@@ -886,6 +1084,19 @@ export class Editor {
       if (this.measure.length) this.drawInProgress(ctx, view, this.measure, false, '#ffd400');
     }
     this.copy = saved;
+    const hint = this.snapHint;
+    if (hint && hint.view === view) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(hint.snap.screen.x, hint.snap.screen.y, hint.snap.t ? 6 : 8, 0, Math.PI * 2);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+      ctx.stroke();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#ff3df2';
+      ctx.stroke();
+      ctx.restore();
+    }
     const b = this.drag?.box;
     if (b) {
       ctx.save();
@@ -989,8 +1200,9 @@ export class Editor {
   private drawInProgress(ctx: CanvasRenderingContext2D, view: MapView, pts: UV[], closed: boolean, color: string): void {
     const ref = pts[0].u;
     const all = pts.slice();
-    const h = this.hover && this.hover.view === view ? this.hover.uv : null;
-    const hov = !h ? null : view.kind === 'flat' ? { u: this.flatU(view, pts[pts.length - 1], h), v: h.v } : unwrapNear(pts[pts.length - 1], h);
+    const stuck = this.snapHint && this.snapHint.view === view && this.tool !== 'measure' ? this.snapHint.snap.at : null;
+    const h = this.hover && this.hover.view === view ? stuck ?? this.hover.uv : null;
+    const hov = !h ? null : view.kind === 'flat' && !stuck ? { u: this.flatU(view, pts[pts.length - 1], h), v: h.v } : unwrapNear(pts[pts.length - 1], h);
     if (hov) all.push(hov);
     if (closed && all.length >= 3) all.push(pts[0]);
     ctx.save();

@@ -65,6 +65,7 @@ interface Autosave {
   globe: GlobeSettings;
   gif: GifOptions;
   wand: WandOptions;
+  snap?: boolean;
   lonShift: number;
   view: 'flat' | 'globe';
   savedAt: number;
@@ -476,6 +477,7 @@ export class App implements EditorHost {
       globe: this.globe?.settings ?? this.pendingGlobe ?? defaultGlobe(),
       gif: { ...this.gifOptions },
       wand: { ...this.editor.wandOptions },
+      snap: this.editor.snapEnabled,
       lonShift: this.flat.lonShift,
       view: this.view,
       savedAt: Date.now(),
@@ -513,6 +515,8 @@ export class App implements EditorHost {
     Object.assign(this.gifOptions, state.gif ?? {});
     Object.assign(this.editor.wandOptions, state.wand ?? {});
     this.syncWandOptions();
+    this.editor.snapEnabled = state.snap ?? true;
+    (this.els.snap as HTMLInputElement).checked = this.editor.snapEnabled;
     this.syncCentreControl();
     this.pendingGlobe = { ...defaultGlobe(), ...(state.globe ?? {}) };
     this.globe?.applySettings(this.pendingGlobe);
@@ -756,7 +760,20 @@ export class App implements EditorHost {
       h('label', { class: 'tool-option check', title: t('Ignorar lagos, textos y huecos dentro de la zona') }, holes, h('span', { text: t('Rellenar huecos') })),
       wandReset,
     );
-    this.els.toolOptions = h('div', { class: 'tool-options floating', testid: 'tool-options' }, this.els.labelOptions, this.els.wandOptions);
+    const snap = h('input', { type: 'checkbox', checked: this.editor.snapEnabled, testid: 'snap' });
+    snap.addEventListener('change', () => {
+      this.editor.snapEnabled = snap.checked;
+      this.scheduleSave();
+    });
+    this.els.snap = snap;
+    this.els.snapOptions = h(
+      'label',
+      { class: 'tool-option check', testid: 'snap-options', title: t('Los puntos se pegan a los vértices y bordes de otras regiones y rutas, y siguen el borde entre dos puntos pegados a él. Alt al hacer clic: sin imán.') },
+      snap,
+      icon('magnet', 15),
+      h('span', { text: t('Imán') }),
+    );
+    this.els.toolOptions = h('div', { class: 'tool-options floating', testid: 'tool-options' }, this.els.labelOptions, this.els.wandOptions, this.els.snapOptions);
 
     this.els.undo = h('button', { class: 'icon', title: t('Deshacer (Ctrl+Z)'), 'aria-label': t('Deshacer'), testid: 'undo', onclick: () => this.undo() }, icon('arrow-back-up', 18));
     this.els.redo = h('button', { class: 'icon', title: t('Rehacer (Ctrl+Y)'), 'aria-label': t('Rehacer'), testid: 'redo', onclick: () => this.redo() }, icon('arrow-forward-up', 18));
@@ -1218,7 +1235,8 @@ export class App implements EditorHost {
     const tool = this.editor.tool;
     this.els.labelOptions.hidden = tool !== 'label';
     this.els.wandOptions.hidden = tool !== 'wand';
-    this.els.toolOptions.hidden = tool !== 'label' && tool !== 'wand';
+    this.els.snapOptions.hidden = tool !== 'route' && tool !== 'region';
+    this.els.toolOptions.hidden = tool === 'select' || tool === 'measure';
     (this.els.undo as HTMLButtonElement).disabled = !this.history.canUndo;
     (this.els.redo as HTMLButtonElement).disabled = !this.history.canRedo;
     this.els.btnFlat.classList.toggle('active', this.view === 'flat');
@@ -2092,6 +2110,7 @@ function helpLines(): Node[] {
         [t('Seleccionar varios'), t('Cada toque añade o quita un elemento; arrastrar en un hueco selecciona con un rectángulo')],
         [t('Duplicar · Copiar · Pegar'), t('Botones del panel de propiedades')],
         [t('Verlo en el mapa'), t('Botón del panel de propiedades: lleva el mapa a lo seleccionado')],
+        [t('Imán'), t('Sobre el mapa, al dibujar: los puntos se pegan a otras regiones y rutas y siguen su borde')],
       ]
     : [
         ['V', t('Seleccionar y editar')],
@@ -2107,6 +2126,7 @@ function helpLines(): Node[] {
         [t('Arrastrar'), t('Mover el mapa o girar el globo; sobre el elemento seleccionado, moverlo o mover sus puntos')],
         [t('Arrastrar un punto ◦'), t('Añadir un vértice entre otros dos')],
         [t('Alt+clic'), t('Borrar un punto')],
+        [t('Alt al dibujar o arrastrar'), t('Sin imán: el punto no se pega a otras regiones ni rutas')],
         [t('Flechas'), t('Mover lo seleccionado (con Mayús, más rápido)')],
         ['F', t('Ver lo seleccionado en el mapa')],
         [t('Doble clic en la lista de capas'), t('Ver ese elemento en el mapa')],

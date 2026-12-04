@@ -56,6 +56,7 @@ import fileVector from '@tabler/icons/outline/file-vector.svg?raw';
 import selectAll from '@tabler/icons/outline/select-all.svg?raw';
 import search from '@tabler/icons/outline/search.svg?raw';
 import focusCentered from '@tabler/icons/outline/focus-centered.svg?raw';
+import magnet from '@tabler/icons/outline/magnet.svg?raw';
 
 const ICONS = {
   copy,
@@ -68,6 +69,7 @@ const ICONS = {
   'select-all': selectAll,
   search,
   'focus-centered': focusCentered,
+  magnet,
   'adjustments-horizontal': adjustmentsHorizontal,
   check,
   'stack-2': stack2,

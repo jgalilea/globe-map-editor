@@ -87,6 +87,12 @@ Regions are polygons with a colour fill, or transparent (opacity 0). Use them fo
 
 The name goes in the middle of the region. To move it (for example, when a continent's name covers the regions inside it), select the region and drag its name; **Centre name** in its properties puts it back. Moving the region takes the name along. There is no limit on the number of points; the magic wand keeps its outlines to 400 points at most.
 
+#### Magnet: shared borders without gaps
+
+While you draw a route or a region, or drag one of its points, the point **sticks** to the nearest vertex or edge of another route or region (a pink ring shows where), also in a locked layer. Place two points in a row on the same border and the vertices between them are added for you, the shorter way round. A region that starts and ends on the same border is closed along it. So a kingdom follows its continent's coast, and two neighbouring kingdoms share one border, without clicking every point.
+
+Turn the **Magnet** off over the map while the route or region tool is active, or hold **Alt** for a single point.
+
 ### Magic wand (W)
 
 Click inside an area of the image (a continent, a sea, a coloured country…) to create a region that **follows the borders drawn** on the map. Over the map you can adjust the colour tolerance and the outline simplification, and choose whether holes such as lakes and text are filled. Afterwards it edits like any other region.
@@ -189,7 +195,7 @@ Pinch to zoom and drag to move the map; two fingers move it while you draw or ed
 | Ctrl+A | Select everything |
 | Ctrl+D | Duplicate |
 | Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut / paste (at the pointer) |
-| Alt+click | Delete a point |
+| Alt+click | Delete a point (while drawing or dragging: no magnet) |
 | Arrow keys | Nudge the selected items (Shift: bigger steps) |
 | F | Show the selected items on the map |
 | Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) | Undo / redo |
