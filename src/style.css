@@ -524,10 +524,50 @@ aside.right {
   top: 0;
   z-index: 2;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   padding: 10px 10px 8px 14px;
   background: var(--panel);
+}
+
+/* The layer search, on its own line under the title (it stays in view with it). */
+.layer-search-box {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 0 -4px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--field);
+  color: var(--muted);
+}
+
+.layer-search-box[hidden] {
+  display: none;
+}
+
+.layer-search-box:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* The box around it shows the focus. */
+.layer-search-box .layer-search,
+.layer-search-box .layer-search:focus-visible {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  padding: 6px 0;
+  outline: none;
+  color: var(--text);
+}
+
+.search-none {
+  padding: 8px 4px;
 }
 
 .aside-head h2 {

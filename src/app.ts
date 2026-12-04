@@ -2,7 +2,7 @@ import threeLicense from '../node_modules/three/LICENSE?raw';
 import gifencLicense from '../node_modules/gifenc/LICENSE.md?raw';
 import tablerLicense from '../node_modules/@tabler/icons/LICENSE?raw';
 import { LANGS, getLang, setLang, t, translateDefault, type Lang } from './i18n';
-import { Editor, type EditorHost, type Tool } from './editor';
+import { Editor, itemsBounds, type EditorHost, type Tool } from './editor';
 import type { UV } from './geo';
 import { pathLength, polygonArea, uvToLatLon } from './geo';
 import { History } from './history';
@@ -235,6 +235,8 @@ export class App implements EditorHost {
 
   private itemCount = 0;
   private hintTimer = 0;
+  /** Text typed in the layer list's search box: only the items whose name contains it show. */
+  private layerFilter = '';
 
   toolChanged(): void {
     this.refreshToolbar();
@@ -848,6 +850,26 @@ export class App implements EditorHost {
     const closeDrawer = (side: string) =>
       h('button', { class: 'icon drawer-close', testid: `close-${side}`, title: t('Cerrar'), 'aria-label': t('Cerrar'), onclick: () => this.openDrawer(null) }, icon('x', 18));
     this.els.layers = h('div', { class: 'layers', testid: 'layers' });
+    const search = h('input', { type: 'search', class: 'layer-search', placeholder: t('Buscar por nombre…'), 'aria-label': t('Buscar por nombre'), testid: 'layer-search', spellcheck: false });
+    search.addEventListener('input', () => {
+      this.layerFilter = search.value;
+      this.refreshLayers();
+    });
+    // Enter selects everything found and shows it; Esc clears the search.
+    search.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        const ids = this.filteredItems().map((i) => i.id);
+        if (!ids.length) return;
+        this.editor.setTool('select');
+        this.editor.selectMany(ids);
+        this.focusSelection();
+      } else if (e.key === 'Escape' && search.value) {
+        e.stopPropagation();
+        search.value = this.layerFilter = '';
+        this.refreshLayers();
+      }
+    });
+    this.els.layerSearch = h('div', { class: 'layer-search-box' }, icon('search', 15), search);
     const addLayerMenu = menuButton(
       [icon('plus', 16), h('span', { class: 'btn-label', text: t('Capa') })],
       (['labels', 'routes', 'regions'] as LayerType[]).map((type) => ({ label: LAYER_TYPE_NAMES[type], icon: LAYER_ICONS[type], testid: `add-layer-${type}`, onSelect: () => void this.addLayer(type) })),
@@ -856,7 +878,7 @@ export class App implements EditorHost {
     const left = h(
       'aside',
       { class: 'left' },
-      h('div', { class: 'aside-head' }, h('h2', { text: t('Capas'), title: t('Las capas de arriba se dibujan encima. Los elementos nuevos van a la capa activa si es del tipo adecuado.') }), addLayerMenu, closeDrawer('left')),
+      h('div', { class: 'aside-head' }, h('h2', { text: t('Capas'), title: t('Las capas de arriba se dibujan encima. Los elementos nuevos van a la capa activa si es del tipo adecuado.') }), addLayerMenu, closeDrawer('left'), this.els.layerSearch),
       this.els.layers,
     );
 
@@ -1051,6 +1073,15 @@ export class App implements EditorHost {
     this.editor.duplicateSelection();
   }
 
+  /** Centres the map or the globe on the selected items (and closes a drawer that hides it). */
+  focusSelection(): boolean {
+    const box = itemsBounds(this.editor.selectedItems);
+    if (!box) return false;
+    if (this.compact) this.openDrawer(null);
+    this.activeView().focus(box);
+    return true;
+  }
+
   private fitView(): void {
     if (this.view === 'globe') this.globe?.resetView();
     else this.flat.fit();
@@ -1130,6 +1161,7 @@ export class App implements EditorHost {
       }
     }
     if (mod || e.altKey) return;
+    if (e.key.toLowerCase() === 'f' && this.focusSelection()) return;
     const tool = TOOLS.find((t) => t.key === e.key.toLowerCase());
     if (tool) {
       this.editor.setTool(tool.id);
@@ -1208,7 +1240,14 @@ export class App implements EditorHost {
     box.replaceChildren();
     const layers = [...this.project.layers].reverse();
     const selected = this.editor.selectedIds;
+    const query = searchKey(this.layerFilter);
+    const matches = (item: Item) => !query || searchKey(itemName(item)).includes(query);
+    // The search box only once there is something to look for.
+    this.els.layerSearch.hidden = !query && this.project.layers.every((l) => l.items.length < 2);
+    if (query && !this.filteredItems().length) box.append(h('p', { class: 'muted small search-none', testid: 'search-none', text: t('Ningún elemento se llama así.') }));
     for (const layer of layers) {
+      // Searching: only the layers with something found.
+      if (query && !layer.items.some(matches)) continue;
       const visible = h('input', { type: 'checkbox', checked: layer.visible, title: t('Mostrar u ocultar la capa'), 'aria-label': t('Mostrar u ocultar la capa'), testid: 'layer-visible' });
       visible.addEventListener('click', (e) => e.stopPropagation());
       visible.addEventListener('change', () => {
@@ -1318,14 +1357,20 @@ export class App implements EditorHost {
       );
       const items = h('ul', { class: 'items' });
       for (const item of [...layer.items].reverse()) {
+        if (!matches(item)) continue;
         items.append(
           h('li', {
             class: selected.includes(item.id) ? 'selected' : '',
             testid: 'layer-item',
+            title: t('Doble clic: verlo en el mapa'),
             onclick: (e: MouseEvent) => {
               this.editor.setTool('select');
               if (e.shiftKey || e.ctrlKey || e.metaKey || this.editor.additive) this.editor.toggleSelect(item.id);
               else this.editor.select(item.id);
+            },
+            ondblclick: () => {
+              this.editor.select(item.id);
+              this.focusSelection();
             },
           }, icon(ITEM_ICONS[item.kind], 13), itemName(item) || t('(sin nombre)')),
         );
@@ -1340,6 +1385,12 @@ export class App implements EditorHost {
         ),
       );
     }
+  }
+
+  /** Items whose name contains the layer search text (all of them without one). */
+  private filteredItems(): Item[] {
+    const query = searchKey(this.layerFilter);
+    return this.project.layers.flatMap((l) => l.items).filter((i) => !query || searchKey(itemName(i)).includes(query));
   }
 
   private itemFormCommit = () => this.commit();
@@ -1413,6 +1464,7 @@ export class App implements EditorHost {
       { class: 'row actions-row' },
       h('button', { testid: 'duplicate-item', title: t('Duplicar (Ctrl+D)'), onclick: () => this.duplicateSelection() }, ...withIcon('copy-plus', t('Duplicar'))),
       h('button', { class: 'icon', testid: 'copy-item', title: t('Copiar (Ctrl+C)'), 'aria-label': t('Copiar'), onclick: () => this.copySelection() }, icon('copy', 16)),
+      h('button', { class: 'icon', testid: 'focus-item', title: t('Verlo en el mapa (F)'), 'aria-label': t('Verlo en el mapa'), onclick: () => this.focusSelection() }, icon('focus-centered', 16)),
       multi,
       h('button', { class: 'danger', testid: 'delete-item', onclick: () => this.editor.deleteSelected() }, ...withIcon('trash', t('Eliminar'))),
     );
@@ -2019,6 +2071,11 @@ function panel(title: string, open: boolean, ...children: Array<Node | null>): H
   return d;
 }
 
+/** Text compared without case or accents, so "region" finds "Región". */
+function searchKey(text: string): string {
+  return text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim();
+}
+
 function helpLines(): Node[] {
   // Touch screens get the gestures; keyboard shortcuts are of little use there.
   const lines: Array<[string, string]> = touchFirst()
@@ -2034,6 +2091,7 @@ function helpLines(): Node[] {
         [t('Último punto'), t('Quitar el último punto dibujado')],
         [t('Seleccionar varios'), t('Cada toque añade o quita un elemento; arrastrar en un hueco selecciona con un rectángulo')],
         [t('Duplicar · Copiar · Pegar'), t('Botones del panel de propiedades')],
+        [t('Verlo en el mapa'), t('Botón del panel de propiedades: lleva el mapa a lo seleccionado')],
       ]
     : [
         ['V', t('Seleccionar y editar')],
@@ -2050,6 +2108,8 @@ function helpLines(): Node[] {
         [t('Arrastrar un punto ◦'), t('Añadir un vértice entre otros dos')],
         [t('Alt+clic'), t('Borrar un punto')],
         [t('Flechas'), t('Mover lo seleccionado (con Mayús, más rápido)')],
+        ['F', t('Ver lo seleccionado en el mapa')],
+        [t('Doble clic en la lista de capas'), t('Ver ese elemento en el mapa')],
         [t('Mayús+clic / Mayús+arrastrar'), t('Seleccionar varios')],
         [t('Mayús+clic en la lista de capas'), t('Añadir o quitar de la selección')],
         ['Ctrl+A', t('Seleccionar todo')],

@@ -97,6 +97,8 @@ By default there are four layers: Names, Routes, Regions and Continents. You can
 
 **Lock** a layer (the padlock next to its opacity) so its items can't be picked or moved on the map by mistake, for example the continents while you draw the regions inside them. A locked layer shows a padlock; its items can still be chosen in the layer list to change their properties.
 
+To find an item, type part of its name in the **search box** above the layers (case and accents don't matter): only what matches is listed, and Enter selects all of it. **Double-click** an item in the list, press **F**, or use the **Show it on the map** button in its properties to bring the map or the globe to it.
+
 ### Selecting several, copy and paste
 
 - **Shift+click** adds an item to the selection or takes it out; **Shift+drag** on an empty spot selects everything inside a rectangle; **Ctrl+A** selects every item you can pick. In the layer list, Shift or Ctrl+click adds too.
@@ -189,6 +191,7 @@ Pinch to zoom and drag to move the map; two fingers move it while you draw or ed
 | Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut / paste (at the pointer) |
 | Alt+click | Delete a point |
 | Arrow keys | Nudge the selected items (Shift: bigger steps) |
+| F | Show the selected items on the map |
 | Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) | Undo / redo |
 | Ctrl+S / Ctrl+O | Save / open a project |
 | Mouse wheel | Zoom |

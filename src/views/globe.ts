@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { UV, XY } from '../geo';
 import { DEG, sphereToUV, uvToSphere } from '../geo';
-import type { MapView, OverlayDrawer } from './types';
+import type { Bounds, MapView, OverlayDrawer } from './types';
 
 export interface GlobeSettings {
   /** Axial tilt in degrees. */
@@ -480,6 +480,22 @@ export class GlobeView implements MapView {
 
   copies(): number[] {
     return [0];
+  }
+
+  focus(b: Bounds): void {
+    const cu = (b.u0 + b.u1) / 2;
+    const cv = (b.v0 + b.v1) / 2;
+    const s = uvToSphere({ u: cu, v: cv });
+    this.globe.sphere.updateWorldMatrix(true, false);
+    const dir = this.globe.sphere.localToWorld(new THREE.Vector3(s.x, s.y, s.z)).normalize();
+    // Its size as an angle on the planet; closer for small things, never past the usual view.
+    const lat = (0.5 - cv) * Math.PI;
+    const angle = Math.max((b.u1 - b.u0) * 2 * Math.PI * Math.cos(lat), (b.v1 - b.v0) * Math.PI, 0.6);
+    const dist = Math.min(3.6, Math.max(this.controls.minDistance + 0.1, 1 + angle * 2.2));
+    this.camera.position.copy(dir.multiplyScalar(dist));
+    this.controls.target.set(0, 0, 0);
+    this.controls.update();
+    this.requestRender();
   }
 
   uvToScreen(p: UV): XY | null {

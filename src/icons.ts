@@ -54,6 +54,8 @@ import lockOpen from '@tabler/icons/outline/lock-open.svg?raw';
 import worldLatitude from '@tabler/icons/outline/world-latitude.svg?raw';
 import fileVector from '@tabler/icons/outline/file-vector.svg?raw';
 import selectAll from '@tabler/icons/outline/select-all.svg?raw';
+import search from '@tabler/icons/outline/search.svg?raw';
+import focusCentered from '@tabler/icons/outline/focus-centered.svg?raw';
 
 const ICONS = {
   copy,
@@ -64,6 +66,8 @@ const ICONS = {
   'world-latitude': worldLatitude,
   'file-vector': fileVector,
   'select-all': selectAll,
+  search,
+  'focus-centered': focusCentered,
   'adjustments-horizontal': adjustmentsHorizontal,
   check,
   'stack-2': stack2,

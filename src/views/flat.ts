@@ -2,7 +2,7 @@ import type { UV, XY } from '../geo';
 import type { Project } from '../model';
 import { drawScaleBar } from '../render';
 import { mapBackground } from '../theme';
-import type { MapView, OverlayDrawer } from './types';
+import type { Bounds, MapView, OverlayDrawer } from './types';
 
 /** Flat (equirectangular) view with pan, zoom and horizontal wrap-around. */
 export class FlatView implements MapView {
@@ -74,13 +74,19 @@ export class FlatView implements MapView {
     this.requestRender();
   }
 
+  /** Map width that shows the whole map. */
+  private fitWidth(): number {
+    const w = Math.max(1, this.width);
+    const h = Math.max(1, this.height);
+    // Tall, narrow screens (phones in portrait): a map fitted to the width would be a thin
+    // strip. Make it fill most of the height instead; drag sideways to see the rest.
+    return h > w * 1.2 ? Math.min(h * 0.75 * 2, w * 3) : Math.min(w * 0.96, h * 0.96 * 2);
+  }
+
   fit(): void {
     const w = Math.max(1, this.width);
     const h = Math.max(1, this.height);
-    this.mapW = Math.min(w * 0.96, h * 0.96 * 2);
-    // Tall, narrow screens (phones in portrait): a map fitted to the width would be a thin
-    // strip. Make it fill most of the height instead; drag sideways to see the rest.
-    if (h > w * 1.2) this.mapW = Math.min(h * 0.75 * 2, w * 3);
+    this.mapW = this.fitWidth();
     this.ox = (w - this.mapW) / 2;
     this.oy = (h - this.mapW / 2) / 2;
     this.requestRender();
@@ -203,6 +209,29 @@ export class FlatView implements MapView {
     }
     this.lonShift = 0;
     this.ox = this.width / 2 - (0.5 + lon / 360) * this.mapW;
+    this.clampPan();
+    this.requestRender();
+    this.onShiftChange?.();
+  }
+
+  focus(b: Bounds): void {
+    const w = Math.max(1, this.width);
+    const h = Math.max(1, this.height);
+    // A name is a point, a region may be tiny: show what is around them too.
+    const du = Math.max(b.u1 - b.u0, 0.12);
+    const dv = Math.max(b.v1 - b.v0, 0.2);
+    this.mapW = Math.min(w * 40, Math.max(this.fitWidth(), Math.min((w * 0.7) / du, (h * 0.7 * 2) / dv)));
+    const cu = (b.u0 + b.u1) / 2;
+    const cv = (b.v0 + b.v1) / 2;
+    if (this.fitsWidth()) {
+      // The whole map fits: turn it so the item is in the middle.
+      this.lonShift = (((cu - 0.5) % 1) + 1) % 1;
+      this.ox = (w - this.mapW) / 2;
+    } else {
+      this.lonShift = 0;
+      this.ox = w / 2 - cu * this.mapW;
+    }
+    this.oy = h / 2 - (cv * this.mapW) / 2;
     this.clampPan();
     this.requestRender();
     this.onShiftChange?.();

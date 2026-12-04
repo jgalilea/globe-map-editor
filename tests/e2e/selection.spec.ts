@@ -202,3 +202,47 @@ test('las flechas mueven lo seleccionado y se deshace de una vez', async ({ page
   const undone = (await items(page)).filter((i) => i.kind === 'label');
   expect(undone.map((l) => [l.u, l.v])).toEqual(before.map((l) => [l.u, l.v]));
 });
+
+test('buscar en la lista de capas y llevar el mapa a un elemento', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    for (const [u, v, text] of [[0.2, 0.3, 'Valdoria'], [0.7, 0.6, 'Norte'], [0.85, 0.2, 'Valle Gris'], [0.4, 0.75, 'Región Sur']]) app.editor.addLabelAt({ u, v }, text);
+    app.editor.select(null);
+  });
+  const search = page.getByTestId('layer-search');
+  const listed = page.getByTestId('layer-item');
+  // Without case or accents; layers with nothing found are left out.
+  await search.fill('VAL');
+  await expect(listed).toHaveText(['Valle Gris', 'Valdoria']);
+  await expect(page.locator('[data-testid="layer"]')).toHaveCount(1);
+  await search.fill('region');
+  await expect(listed).toHaveText(['Región Sur']);
+  await search.fill('zzz');
+  await expect(page.getByTestId('search-none')).toBeVisible();
+  // Enter selects everything found.
+  await search.fill('val');
+  await search.press('Enter');
+  expect((await selected(page)).length).toBe(2);
+  // Double-click: that item in the middle of the view, zoomed in.
+  const before = await appState<number>(page, 'app.flat.mapW');
+  await listed.filter({ hasText: 'Valle Gris' }).dblclick();
+  const at = await page.evaluate(() => {
+    const a = (window as any).__app;
+    return { s: a.flat.uvToScreen(a.editor.selected), w: a.flat.element.clientWidth, h: a.flat.element.clientHeight, mapW: a.flat.mapW };
+  });
+  expect(at.mapW).toBeGreaterThan(before * 2);
+  expect(Math.abs(at.s.x - at.w / 2)).toBeLessThan(2);
+  expect(Math.abs(at.s.y - at.h / 2)).toBeLessThan(2);
+  // F does the same on the globe; Esc in the box clears the search.
+  await page.getByTestId('view-globe').click();
+  await page.getByTestId('focus-item').click();
+  const g = await page.evaluate(() => {
+    const a = (window as any).__app;
+    return { s: a.globe.uvToScreen(a.editor.selected), w: a.globe.element.clientWidth, h: a.globe.element.clientHeight };
+  });
+  expect(Math.abs(g.s.x - g.w / 2)).toBeLessThan(2);
+  expect(Math.abs(g.s.y - g.h / 2)).toBeLessThan(2);
+  await search.press('Escape');
+  await expect(listed).toHaveCount(4);
+});

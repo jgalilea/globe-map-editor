@@ -26,6 +26,16 @@ export interface MapView {
   /** Called when the composite map texture changed. */
   textureChanged(): void;
   setActive(active: boolean): void;
+  /** Brings a part of the map into the middle of the view, zoomed so it fills a good part of it. */
+  focus(box: Bounds): void;
+}
+
+/** A part of the map in map units; u1 may pass 1 (it is unwrapped from u0). */
+export interface Bounds {
+  u0: number;
+  u1: number;
+  v0: number;
+  v1: number;
 }
 
 export type OverlayDrawer = (ctx: CanvasRenderingContext2D, view: MapView) => void;

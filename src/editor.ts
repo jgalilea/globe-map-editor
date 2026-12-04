@@ -5,7 +5,7 @@ import type { Item, LabelPreset, Project, RegionItem } from './model';
 import { addItem, cloneItems, findItem, findLayer, newLabel, newRegion, newRoute, targetLayerFor } from './model';
 import { REFERENCE_WIDTH, measureLabel, measureRegionLabel, regionLabelAt } from './render';
 import { formatArea, formatDistance, resolveUnit } from './units';
-import type { MapView } from './views/types';
+import type { Bounds, MapView } from './views/types';
 import { wandRegion, type Pixels, type WandOptions } from './wand';
 
 export type Tool = 'select' | 'label' | 'route' | 'region' | 'wand' | 'measure';
@@ -1043,11 +1043,18 @@ function moveItem(it: Item, du: number, dv: number): void {
   if (shift) for (const p of it.points) p.u -= shift;
 }
 
-/** Middle of the box around some items (for pasting them where the pointer is). */
-function groupCentre(items: Item[]): UV {
+/** Box around some items, unwrapped around the first point (null without items). */
+export function itemsBounds(items: Item[]): Bounds | null {
   const pts = items.flatMap((i) => (i.kind === 'label' ? [{ u: i.u, v: i.v }] : i.points));
+  if (!pts.length) return null;
   const ref = pts[0];
   const us = pts.map((p) => unwrapNear(ref, p).u);
   const vs = pts.map((p) => p.v);
-  return { u: (Math.min(...us) + Math.max(...us)) / 2, v: (Math.min(...vs) + Math.max(...vs)) / 2 };
+  return { u0: Math.min(...us), u1: Math.max(...us), v0: Math.min(...vs), v1: Math.max(...vs) };
+}
+
+/** Middle of the box around some items (for pasting them where the pointer is). */
+function groupCentre(items: Item[]): UV {
+  const b = itemsBounds(items)!;
+  return { u: (b.u0 + b.u1) / 2, v: (b.v0 + b.v1) / 2 };
 }
