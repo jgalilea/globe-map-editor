@@ -75,6 +75,7 @@ const MENU_OF: Record<string, string> = {
   'upload-image': 'file-menu',
   'random-planet': 'file-menu',
   'export-map': 'export-menu',
+  'export-svg': 'export-menu',
   'export-globe': 'export-menu',
   'export-gif': 'export-menu',
 };

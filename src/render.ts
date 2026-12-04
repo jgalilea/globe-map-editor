@@ -21,6 +21,10 @@ export interface RenderOptions {
   includeScale?: boolean;
   /** Item ids not to draw (e.g. while hidden for editing). */
   skip?: Set<string>;
+  /** Without an image, leave the map transparent instead of the plain sea colour. */
+  noBackground?: boolean;
+  /** Called before each part is drawn (base image, grid, each layer, scale): for SVG groups. */
+  onGroup?: (id: string, name: string) => void;
 }
 
 export function renderComposite(ctx: Ctx, opts: RenderOptions): void {
@@ -28,15 +32,20 @@ export function renderComposite(ctx: Ctx, opts: RenderOptions): void {
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, W, H);
+  if (opts.image || !opts.noBackground) opts.onGroup?.('map-image', t('Mapa'));
   if (opts.image) ctx.drawImage(opts.image, 0, 0, W, H);
-  else {
+  else if (!opts.noBackground) {
     ctx.fillStyle = '#1b3a5c';
     ctx.fillRect(0, 0, W, H);
   }
   const s = W / REFERENCE_WIDTH;
-  if (opts.project.settings.grid) drawGraticule(ctx, W, H, opts.project.settings, s);
+  if (opts.project.settings.grid) {
+    opts.onGroup?.('grid', t('Cuadrícula'));
+    drawGraticule(ctx, W, H, opts.project.settings, s);
+  }
   for (const layer of opts.project.layers) {
     if (!layer.visible || layer.opacity <= 0) continue;
+    opts.onGroup?.(layer.id, layer.name);
     ctx.save();
     ctx.globalAlpha = layer.opacity;
     for (const item of layer.items) {
@@ -50,6 +59,7 @@ export function renderComposite(ctx: Ctx, opts: RenderOptions): void {
     }
     ctx.restore();
   }
+  if (opts.includeScale && opts.project.settings.showScale) opts.onGroup?.('scale', t('Escala'));
   if (opts.includeScale && opts.project.settings.showScale) drawScaleBar(ctx, W, H, opts.project, W, s);
   ctx.restore();
 }
@@ -173,11 +183,25 @@ export function labelDisplayText(l: LabelItem): string {
   return l.uppercase ? l.text.toUpperCase() : l.text;
 }
 
+/**
+ * Pieces text is drawn in: letter by letter with spacing; otherwise whole, which keeps its
+ * kerning (and stays one text in the SVG export).
+ */
+function textPieces(text: string, spacing: number): string[] {
+  return spacing ? [...text] : [text];
+}
+
+/** Width of text drawn with letter spacing. */
+function spacedWidth(ctx: Ctx, text: string, spacing: number): number {
+  const pieces = textPieces(text, spacing);
+  return pieces.reduce((a, c) => a + ctx.measureText(c).width, 0) + spacing * Math.max(0, pieces.length - 1);
+}
+
 /** Draws text with letter spacing and a halo, centred on (0,0). Returns its width. */
 function haloText(ctx: Ctx, text: string, size: number, spacing: number, color: string, halo: string): number {
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
-  const chars = [...text];
+  const chars = textPieces(text, spacing);
   const widths = chars.map((c) => ctx.measureText(c).width);
   const total = widths.reduce((a, b) => a + b, 0) + spacing * Math.max(0, chars.length - 1);
   const draw = (fn: (c: string, x: number) => void) => {
@@ -251,8 +275,7 @@ export function measureLabel(
   ctx.save();
   ctx.font = labelFont(l, s);
   const text = labelDisplayText(l);
-  const chars = [...text];
-  const w = chars.reduce((a, c) => a + ctx.measureText(c).width, 0) + l.spacing * s * Math.max(0, chars.length - 1);
+  const w = spacedWidth(ctx, text, l.spacing * s);
   ctx.restore();
   const h = l.size * s * 1.2;
   if (l.marker === 'none') return { left: -w / 2, right: w / 2, h, textOffsetX: 0 };
@@ -422,8 +445,7 @@ export function measureRegionLabel(ctx: Ctx, r: RegionItem, project: Project, s:
   lines.forEach((line, i) => {
     const { size, font, spacing } = regionLineStyle(r, i, s);
     ctx.font = font;
-    const chars = [...line];
-    const lw = chars.reduce((a, c) => a + ctx.measureText(c).width, 0) + spacing * Math.max(0, chars.length - 1);
+    const lw = spacedWidth(ctx, line, spacing);
     w = Math.max(w, lw);
     if (i === 0) top = -size * 0.6;
     bottom = y + size * 0.6;

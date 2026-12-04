@@ -33,6 +33,7 @@ import {
 } from './model';
 import { generatePlanetCanvas } from './procedural';
 import { renderComposite } from './render';
+import { renderMapSvg } from './svg-export';
 import { buildForm, download, h, slugify, type CustomControl, type FieldDef } from './dom';
 import { TRAVEL_MODES, formatArea, formatDistance, formatDuration, formatNumber, resolveUnit, travelDays } from './units';
 import { FlatView } from './views/flat';
@@ -401,6 +402,13 @@ export class App implements EditorHost {
     if (blob) download(blob, t('{0}-mapa.png', slugify(this.project.name)));
   }
 
+  /** The flat map as SVG: each layer a group, text as text, the base image embedded. */
+  exportMapSvg(): void {
+    const w = Math.max(1024, Math.min(MAX_EXPORT_WIDTH, this.baseImageSize.w));
+    const svg = renderMapSvg(this.project, this.baseImage, w);
+    download(new Blob([svg], { type: 'image/svg+xml' }), t('{0}-mapa.svg', slugify(this.project.name)));
+  }
+
   /** The planet as PNG, rendered off-screen so it works from either view. */
   globePngDataUrl(size = 1600): string {
     const look = this.globe?.settings ?? this.pendingGlobe ?? defaultGlobe();
@@ -765,6 +773,7 @@ export class App implements EditorHost {
     ], { testid: 'file-menu', title: t('Archivo') });
     const exportMenu = menuButton(withIcon('download', t('Exportar')), [
       { label: t('Imagen del mapa (PNG)'), icon: 'map-down', testid: 'export-map', title: t('Descargar el mapa plano con todas las capas visibles'), onSelect: () => void this.exportMapPng() },
+      { label: t('Mapa vectorial (SVG)'), icon: 'file-vector', testid: 'export-svg', title: t('Descargar el mapa plano como SVG, para retocarlo en Inkscape o Illustrator: cada capa en su grupo y los textos como texto'), onSelect: () => this.exportMapSvg() },
       { label: t('Imagen del globo (PNG)'), icon: 'world-download', testid: 'export-globe', title: t('Descargar la vista actual del globo'), onSelect: () => this.exportGlobePng() },
       { label: t('Animación GIF…'), icon: 'movie', testid: 'export-gif', title: t('Crear un GIF del planeta girando'), onSelect: () => this.showGifPanel() },
     ], { testid: 'export-menu', title: t('Exportar') });

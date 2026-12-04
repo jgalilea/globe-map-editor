@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import fs from 'node:fs/promises';
 import { appState, clickMap, drawPath, makePng, menuAction, openApp, planetPanel } from './helpers';
 
 /** RGBA at (x, y) of a PNG data URL, decoded in the browser. */
@@ -225,4 +226,59 @@ test('los iconos son de Tabler (SVG), sin emojis', async ({ page }) => {
     await page.keyboard.press('Escape');
   }
   expect(await page.locator('svg.ti[data-icon="route"]').count()).toBeGreaterThan(0);
+});
+
+test('el mapa se exporta como SVG: capas en grupos, textos como texto, igual que el PNG', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => {
+    const app = (window as any).__app;
+    const castle = app.editor.addLabelAt({ u: 0.3, v: 0.3 }, 'Aldmere');
+    castle.marker = 'castle';
+    app.editor.setTool('route');
+    for (const q of [[0.3, 0.3], [0.45, 0.5], [0.62, 0.42]]) app.editor.addPoint({ u: q[0], v: q[1] }, app.flat);
+    app.editor.finishDrawing();
+    app.project.settings.grid = true;
+    app.commit();
+  });
+  const [dl] = await Promise.all([page.waitForEvent('download'), menuAction(page, 'export-svg')]);
+  expect(dl.suggestedFilename()).toBe('mi-mundo-mapa.svg');
+  const svg = (await fs.readFile((await dl.path())!)).toString();
+  expect(svg).toMatch(/^<\?xml/);
+  // The base image, the grid, each visible layer and the scale, as Inkscape layers.
+  for (const name of ['Mapa', 'Cuadrícula', 'Nombres', 'Rutas', 'Regiones', 'Escala']) expect(svg).toContain(`inkscape:label="${name}"`);
+  expect(svg).toContain('<image href="data:image/jpeg;base64,');
+  // Text is text, the halo and the fill in one element; the castle icon is a path.
+  expect(svg).toMatch(/<text [^>]*paint-order="stroke"[^>]*>Aldmere<\/text>/);
+  expect(svg).toMatch(/<text [^>]*>Ruta 1[^<]*<\/text>/);
+  expect((svg.match(/transform="matrix\([^"]*\)" fill="none" stroke=/g) ?? []).length).toBeGreaterThan(0);
+  // It is valid SVG, and drawn it looks like the PNG export.
+  const diff = await page.evaluate(async (text) => {
+    const app = (window as any).__app;
+    const png = app.exportMapCanvas(1024) as HTMLCanvasElement;
+    const img = new Image();
+    img.src = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' }));
+    await img.decode();
+    // Compared at a quarter of the size: thin lines and text are antialiased a little differently.
+    const small = (src: HTMLCanvasElement) => {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 128;
+      const ctx = c.getContext('2d')!;
+      ctx.drawImage(src, 0, 0, c.width, c.height);
+      return ctx.getImageData(0, 0, c.width, c.height).data;
+    };
+    // The SVG drawn at full size first, then both made small the same way.
+    const full = document.createElement('canvas');
+    full.width = png.width;
+    full.height = png.height;
+    full.getContext('2d')!.drawImage(img, 0, 0, full.width, full.height);
+    const a = small(full);
+    const b = small(png);
+    // Average difference per colour channel (0–255).
+    let sum = 0;
+    for (let i = 0; i < a.length; i += 4) sum += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
+    return sum / ((a.length / 4) * 3);
+  }, svg);
+  // About 2.5 is the JPEG noise of the embedded image; something missing or misplaced gives tens.
+  expect(diff).toBeLessThan(6);
 });

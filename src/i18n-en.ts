@@ -452,4 +452,9 @@ export const EN: Record<string, string> = {
   'N': 'N',
   'S': 'S',
   'E': 'E',
+  '{0}-mapa.svg': '{0}-map.svg',
+  'Mapa vectorial (SVG)': 'Vector map (SVG)',
+  'Descargar el mapa plano como SVG, para retocarlo en Inkscape o Illustrator: cada capa en su grupo y los textos como texto': 'Download the flat map as SVG, to retouch it in Inkscape or Illustrator: each layer in its own group and the text as text',
+  'Mapa': 'Map',
+  'Escala': 'Scale',
 };

@@ -217,6 +217,12 @@ export function svgPaths(svg: string): string[] {
 }
 
 const pathCache = new Map<Marker, Path2D[]>();
+/** SVG path data of each icon path, for the SVG export. */
+const commands = new WeakMap<Path2D, string>();
+
+export function pathCommands(path: Path2D): string | null {
+  return commands.get(path) ?? null;
+}
 
 /** Canvas paths for an icon symbol, or null for the hand-drawn shapes. */
 export function iconPaths(id: Marker): Path2D[] | null {
@@ -224,7 +230,11 @@ export function iconPaths(id: Marker): Path2D[] | null {
   if (!def) return null;
   let paths = pathCache.get(id);
   if (!paths) {
-    paths = svgPaths(def.svg).map((d) => new Path2D(d));
+    paths = svgPaths(def.svg).map((d) => {
+      const path = new Path2D(d);
+      commands.set(path, d);
+      return path;
+    });
     pathCache.set(id, paths);
   }
   return paths;

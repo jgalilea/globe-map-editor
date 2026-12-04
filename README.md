@@ -24,7 +24,7 @@ Worldbuilders usually draw maps flat, but planets are round. Globe Map Editor wr
 - **Real distances on a sphere.** Routes show their length and how long the journey takes on foot, on horseback, under sail or on a dragon. Regions show their area, and the scale follows the planet radius you choose.
 - **Trace borders automatically.** The magic wand turns a continent, sea or coloured country in your image into an editable region that follows its outline.
 - **Your maps stay on your device.** Everything runs in the browser, your work is saved automatically and the app works offline. It can even be a single HTML file.
-- **Share it.** Export the annotated flat map or the globe as PNG, or an animated GIF of the planet spinning.
+- **Share it.** Export the annotated flat map as PNG or as SVG to keep working on it in a vector editor, the globe as PNG, or an animated GIF of the planet spinning.
 - **Desktop first, but usable on phones and tablets.**
 
 <p align="center">
@@ -143,6 +143,7 @@ Actions that cannot be undone ask for confirmation: replacing your map, opening 
 
 From the **Export** menu:
 - **Map image (PNG)**: the flat map with every visible layer and the scale bar.
+- **Vector map (SVG)**: the same flat map, to retouch in Inkscape, Illustrator or another vector editor. The base image, the grid, each layer and the scale are separate groups (layers in Inkscape), names stay editable text and routes, regions and symbols are vector paths. Google fonts are linked; to edit the text offline, install the font.
 - **Globe image (PNG)**: the globe image, from either view.
 - **Animated GIF…**: see above.
 
