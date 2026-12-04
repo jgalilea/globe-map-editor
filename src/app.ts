@@ -22,7 +22,10 @@ import {
   GRID_STEPS,
   newLabel,
   newRegion,
+  applyStyle,
   findItem,
+  itemStyle,
+  type ItemStyle,
   findLayer,
   itemName,
   moveItemToLayer,
@@ -1345,6 +1348,34 @@ export class App implements EditorHost {
     this.editor.duplicateSelection();
   }
 
+  /** Copied look of a name, route or region, to give to others of the same kind. */
+  styleClip: ItemStyle | null = null;
+
+  copyStyle(): void {
+    const item = this.editor.selectedItems[0];
+    if (!item) return;
+    this.styleClip = itemStyle(item);
+    this.notify(t('Estilo copiado: selecciona otros y pulsa «Pegar estilo»'));
+    this.refreshProps();
+  }
+
+  /** Gives the copied style to the selected items of its kind. */
+  pasteStyle(): void {
+    const clip = this.styleClip;
+    if (!clip) {
+      this.notify(t('No hay ningún estilo copiado'));
+      return;
+    }
+    const n = this.editor.selectedItems.filter((i) => applyStyle(i, clip)).length;
+    if (!n) {
+      this.notify(t('El estilo copiado es de otro tipo de elemento'));
+      return;
+    }
+    this.commit();
+    this.refreshProps();
+    this.notify(n === 1 ? t('Estilo pegado') : t('Estilo pegado en {0} elementos', n));
+  }
+
   /** Centres the map or the globe on the selected items (and closes a drawer that hides it). */
   focusSelection(): boolean {
     const box = itemsBounds(this.editor.selectedItems);
@@ -1414,6 +1445,13 @@ export class App implements EditorHost {
     }
     if (typing) {
       if (e.key === 'Escape') target.blur();
+      return;
+    }
+    // Ctrl+Alt+C / V: the style (e.code: Alt changes e.key on a Mac).
+    if (mod && e.altKey && !e.shiftKey && (e.code === 'KeyC' || e.code === 'KeyV')) {
+      e.preventDefault();
+      if (e.code === 'KeyC') this.copyStyle();
+      else this.pasteStyle();
       return;
     }
     if (mod && !e.altKey && !e.shiftKey) {
@@ -1740,6 +1778,12 @@ export class App implements EditorHost {
       h('button', { testid: 'duplicate-item', title: t('Duplicar (Ctrl+D)'), onclick: () => this.duplicateSelection() }, ...withIcon('copy-plus', t('Duplicar'))),
       h('button', { class: 'icon', testid: 'copy-item', title: t('Copiar (Ctrl+C)'), 'aria-label': t('Copiar'), onclick: () => this.copySelection() }, icon('copy', 16)),
       h('button', { class: 'icon', testid: 'focus-item', title: t('Verlo en el mapa (F)'), 'aria-label': t('Verlo en el mapa'), onclick: () => this.focusSelection() }, icon('focus-centered', 16)),
+      this.editor.selectedIds.length === 1
+        ? h('button', { class: 'icon', testid: 'copy-style', title: t('Copiar estilo (Ctrl+Alt+C): colores, tamaños, fuente, símbolo y línea, para dárselos a otros'), 'aria-label': t('Copiar estilo'), onclick: () => this.copyStyle() }, icon('brush', 16))
+        : '',
+      this.styleClip && this.editor.selectedItems.some((i) => i.kind === this.styleClip!.kind)
+        ? h('button', { class: 'icon', testid: 'paste-style', title: t('Pegar estilo (Ctrl+Alt+V)'), 'aria-label': t('Pegar estilo'), onclick: () => this.pasteStyle() }, icon('paint', 16))
+        : '',
       multi,
       h('button', { class: 'danger', testid: 'delete-item', onclick: () => this.editor.deleteSelected() }, ...withIcon('trash', t('Eliminar'))),
     );
@@ -2483,7 +2527,7 @@ function helpLines(): Node[] {
         [t('Tocar el último punto'), t('También termina; en una región, tocar el primero la cierra')],
         [t('Último punto'), t('Quitar el último punto dibujado')],
         [t('Seleccionar varios'), t('Cada toque añade o quita un elemento; arrastrar en un hueco selecciona con un rectángulo')],
-        [t('Duplicar · Copiar · Pegar'), t('Botones del panel de propiedades')],
+        [t('Duplicar · Copiar · Pegar · Estilo'), t('Botones del panel de propiedades')],
         [t('Verlo en el mapa'), t('Botón del panel de propiedades: lleva el mapa a lo seleccionado')],
         [t('Imán'), t('Sobre el mapa, al dibujar: los puntos se pegan a otras regiones y rutas y siguen su borde')],
       ]
@@ -2510,6 +2554,7 @@ function helpLines(): Node[] {
         ['Ctrl+A', t('Seleccionar todo')],
         ['Ctrl+D', t('Duplicar')],
         ['Ctrl+C / Ctrl+X / Ctrl+V', t('Copiar / cortar / pegar')],
+        ['Ctrl+Alt+C / Ctrl+Alt+V', t('Copiar / pegar estilo')],
         ['Ctrl+Z / Ctrl+Y', t('Deshacer / rehacer (también Ctrl+Mayús+Z)')],
         ['Ctrl+S / Ctrl+O', t('Guardar / abrir proyecto')],
         [t('Rueda'), 'Zoom'],

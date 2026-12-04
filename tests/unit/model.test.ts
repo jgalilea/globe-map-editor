@@ -231,3 +231,21 @@ describe('zona para exportar', () => {
     expect((items.find((i) => i.kind === 'route') as RouteItem).nameAlong).toBe(true);
   });
 });
+
+describe('copiar estilo', () => {
+  it('pasa el aspecto pero no el texto, el sitio ni el tipo de nombre', async () => {
+    const { applyStyle, itemStyle, newLabel, newRegion } = await import('../../src/model');
+    const a = newLabel(0.1, 0.2, 'Aldmere', 'capital');
+    a.color = '#aa0000';
+    a.size = 40;
+    a.curve = 30;
+    const b = newLabel(0.5, 0.6, 'Brisa', 'city');
+    expect(applyStyle(b, itemStyle(a))).toBe(true);
+    expect(b).toMatchObject({ text: 'Brisa', u: 0.5, v: 0.6, preset: 'city', color: '#aa0000', size: 40, curve: 30, marker: a.marker });
+    expect(b.id).not.toBe(a.id);
+    const r = newRegion([{ u: 0, v: 0 }, { u: 0.1, v: 0 }, { u: 0.1, v: 0.1 }], 'Reino');
+    const before = JSON.stringify(r);
+    expect(applyStyle(r, itemStyle(a))).toBe(false);
+    expect(JSON.stringify(r)).toBe(before);
+  });
+});

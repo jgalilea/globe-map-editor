@@ -59,6 +59,9 @@ import focusCentered from '@tabler/icons/outline/focus-centered.svg?raw';
 import magnet from '@tabler/icons/outline/magnet.svg?raw';
 import crop from '@tabler/icons/outline/crop.svg?raw';
 import history from '@tabler/icons/outline/history.svg?raw';
+import brush from '@tabler/icons/outline/brush.svg?raw';
+import bulb from '@tabler/icons/outline/bulb.svg?raw';
+import paint from '@tabler/icons/outline/paint.svg?raw';
 
 const ICONS = {
   copy,
@@ -74,6 +77,9 @@ const ICONS = {
   magnet,
   crop,
   history,
+  brush,
+  bulb,
+  paint,
   'adjustments-horizontal': adjustmentsHorizontal,
   check,
   'stack-2': stack2,

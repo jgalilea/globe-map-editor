@@ -151,6 +151,28 @@ export interface RegionItem {
 
 export type Item = LabelItem | RouteItem | RegionItem;
 
+/** What an item is or where it is, not how it looks: never copied by "copy style". */
+const NOT_STYLE = new Set(['id', 'kind', 'u', 'v', 'text', 'name', 'points', 'labelOffset', 'preset']);
+
+/** How an item looks (colours, sizes, font, symbol, line…), to give another item of its kind. */
+export interface ItemStyle {
+  kind: Item['kind'];
+  props: Record<string, unknown>;
+}
+
+export function itemStyle(item: Item): ItemStyle {
+  const props: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(item)) if (!NOT_STYLE.has(k)) props[k] = v;
+  return { kind: item.kind, props };
+}
+
+/** Gives an item a copied style. False (and nothing changes) for another kind of item. */
+export function applyStyle(item: Item, style: ItemStyle): boolean {
+  if (item.kind !== style.kind) return false;
+  Object.assign(item, style.props);
+  return true;
+}
+
 export interface Layer {
   id: string;
   name: string;
