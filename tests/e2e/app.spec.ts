@@ -225,6 +225,32 @@ test.describe('regiones', () => {
     expect(await compositePixel(page, 0.25, 0.25)).toEqual(shown);
   });
 
+  test('con muchos vértices se siguen pudiendo añadir puntos desde los intermedios', async ({ page }) => {
+    await openApp(page);
+    // A region with 60 vertices around a circle (like one from the magic wand).
+    await page.evaluate(() => {
+      const app = (window as any).__app;
+      app.editor.setTool('region');
+      for (let i = 0; i < 60; i++) {
+        const a = (i / 60) * Math.PI * 2;
+        app.editor.addPoint({ u: 0.5 + 0.2 * Math.cos(a), v: 0.5 + 0.3 * Math.sin(a) }, app.flat);
+      }
+      app.editor.finishDrawing();
+    });
+    const region = 'app.project.layers[1].items[0]';
+    expect(await appState<number>(page, `${region}.points.length`)).toBe(60);
+    // The mid-point between the first two vertices, dragged outwards, becomes a new vertex.
+    const [p0, p1] = await appState<Array<{ u: number; v: number }>>(page, `${region}.points.slice(0, 2)`);
+    const a = await flatPoint(page, (p0.u + p1.u) / 2, (p0.v + p1.v) / 2);
+    const b = await flatPoint(page, 0.75, (p0.v + p1.v) / 2);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(b.x, b.y, { steps: 6 });
+    await page.mouse.up();
+    expect(await appState<number>(page, `${region}.points.length`)).toBe(61);
+    expect(await appState<number>(page, `${region}.points[1].u`)).toBeCloseTo(0.75, 2);
+  });
+
   test('el nombre de una región se puede arrastrar a otro sitio y volver a centrar', async ({ page }) => {
     await openApp(page);
     await drawPath(page, 'region', [[0.3, 0.3], [0.5, 0.3], [0.5, 0.5], [0.3, 0.5]]);

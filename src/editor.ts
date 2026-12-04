@@ -358,13 +358,21 @@ export class Editor {
   private hitHandle(view: MapView, pos: XY): Handle | null {
     const item = this.selected;
     if (!item) return null;
-    // Vertices take priority over mid-points (they are listed last).
+    // The nearest handle wins, so close vertices never hide the mid-point between them; on a
+    // tie the vertex (listed last).
     return (
       this.eachCopy(view, () => {
-        const dense = item.kind !== 'label' && item.points.length > 40;
-        const hs = this.handlesFor(view, item).filter((h) => !dense || h.kind !== 'mid').reverse();
         const r = this.coarse ? TOUCH_HIT_R : HANDLE_R + 3;
-        return hs.find((h) => Math.hypot(h.at.x - pos.x, h.at.y - pos.y) <= r) ?? null;
+        let best: Handle | null = null;
+        let bestD = r;
+        for (const h of this.handlesFor(view, item)) {
+          const d = Math.hypot(h.at.x - pos.x, h.at.y - pos.y);
+          if (d <= bestD) {
+            best = h;
+            bestD = d;
+          }
+        }
+        return best;
       }) ?? null
     );
   }
@@ -687,18 +695,19 @@ export class Editor {
       if (box) ctx.strokeRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
     }
     ctx.setLineDash([]);
-    // Many vertices (e.g. from the magic wand): smaller handles and no mid-points, to keep it readable.
+    // Many vertices (e.g. from the magic wand): smaller handles, to keep it readable. The
+    // mid-points stay: dragging one is how a new point is added.
     const dense = item.kind !== 'label' && item.points.length > 40;
     for (const h of this.handlesFor(view, item)) {
-      if (dense && h.kind === 'mid') continue;
       // Labels are dragged by their whole box: a dot on the anchor would hide the symbol or text.
       if (h.kind === 'label') continue;
       ctx.beginPath();
       if (dense) {
-        ctx.arc(h.at.x, h.at.y, 3, 0, Math.PI * 2);
-        ctx.fillStyle = '#ffffff';
+        const mid = h.kind === 'mid';
+        ctx.arc(h.at.x, h.at.y, mid ? 2.5 : 3, 0, Math.PI * 2);
+        ctx.fillStyle = mid ? 'rgba(0,224,255,0.6)' : '#ffffff';
         ctx.fill();
-        ctx.strokeStyle = '#0077aa';
+        ctx.strokeStyle = mid ? '#00e0ff' : '#0077aa';
         ctx.lineWidth = 1;
         ctx.stroke();
         continue;
@@ -727,7 +736,7 @@ export class Editor {
     const ref = pts[0].u;
     const all = pts.slice();
     const h = this.hover && this.hover.view === view ? this.hover.uv : null;
-    const hov = !h ? null : view.kind === 'flat' ? { u: h.u - this.drawShift, v: h.v } : unwrapNear(pts[pts.length - 1], h);
+    const hov = !h ? null : view.kind === 'flat' ? { u: this.flatU(view, pts[pts.length - 1], h), v: h.v } : unwrapNear(pts[pts.length - 1], h);
     if (hov) all.push(hov);
     if (closed && all.length >= 3) all.push(pts[0]);
     ctx.save();
