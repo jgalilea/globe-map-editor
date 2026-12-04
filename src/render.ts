@@ -25,23 +25,68 @@ export interface RenderOptions {
   noBackground?: boolean;
   /** Called before each part is drawn (base image, grid, each layer, scale): for SVG groups. */
   onGroup?: (id: string, name: string) => void;
+  /**
+   * Only this part of the map, filling `width` × `height` (map units; u1 may pass 1 to cross the
+   * antimeridian). The whole map by default.
+   */
+  area?: MapArea;
+}
+
+/** A rectangle of the map in map units, u0 ≤ u1 ≤ u0 + 1 and 0 ≤ v0 < v1 ≤ 1. */
+export interface MapArea {
+  u0: number;
+  u1: number;
+  v0: number;
+  v1: number;
+}
+
+/** Height in pixels of an export of `area` that is `width` pixels wide. */
+export function areaHeight(width: number, area: MapArea): number {
+  return Math.max(1, Math.round((width * (area.v1 - area.v0)) / (2 * (area.u1 - area.u0))));
+}
+
+/** Pixel size of an image (or canvas) source. */
+function sourceSize(img: CanvasImageSource): { w: number; h: number } {
+  const any = img as { naturalWidth?: number; naturalHeight?: number; width?: number | SVGAnimatedLength; height?: number | SVGAnimatedLength };
+  const w = any.naturalWidth || (typeof any.width === 'number' ? any.width : 0);
+  const h = any.naturalHeight || (typeof any.height === 'number' ? any.height : 0);
+  return { w, h };
 }
 
 export function renderComposite(ctx: Ctx, opts: RenderOptions): void {
-  const { width: W, height: H } = opts;
+  const area = opts.area ?? { u0: 0, u1: 1, v0: 0, v1: 1 };
+  // The whole map's size at this scale; the canvas shows `area` of it.
+  const W = opts.width / (area.u1 - area.u0);
+  const H = W / 2;
+  // Map copies (whole turns) that show in the area.
+  const turns: number[] = [];
+  for (let k = Math.floor(area.u0); k < area.u1; k++) turns.push(k);
+  const at = (k: number) => ctx.setTransform(1, 0, 0, 1, (k - area.u0) * W, -area.v0 * H);
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.clearRect(0, 0, W, H);
+  ctx.clearRect(0, 0, opts.width, opts.height);
   if (opts.image || !opts.noBackground) opts.onGroup?.('map-image', t('Mapa'));
-  if (opts.image) ctx.drawImage(opts.image, 0, 0, W, H);
-  else if (!opts.noBackground) {
-    ctx.fillStyle = '#1b3a5c';
-    ctx.fillRect(0, 0, W, H);
+  for (const k of turns) {
+    // Only the part of the image in view (a small area of a big map stays small).
+    const a = Math.max(area.u0, k) - k;
+    const b = Math.min(area.u1, k + 1) - k;
+    if (b - a < 1e-9) continue;
+    at(k);
+    if (opts.image) {
+      const { w, h } = sourceSize(opts.image);
+      if (w && h) ctx.drawImage(opts.image, a * w, area.v0 * h, (b - a) * w, (area.v1 - area.v0) * h, a * W, area.v0 * H, (b - a) * W, (area.v1 - area.v0) * H);
+    } else if (!opts.noBackground) {
+      ctx.fillStyle = '#1b3a5c';
+      ctx.fillRect(a * W, area.v0 * H, (b - a) * W, (area.v1 - area.v0) * H);
+    }
   }
   const s = W / REFERENCE_WIDTH;
   if (opts.project.settings.grid) {
     opts.onGroup?.('grid', t('Cuadrícula'));
-    drawGraticule(ctx, W, H, opts.project.settings, s);
+    for (const k of turns) {
+      at(k);
+      drawGraticule(ctx, W, H, opts.project.settings, s);
+    }
   }
   for (const layer of opts.project.layers) {
     if (!layer.visible || layer.opacity <= 0) continue;
@@ -50,17 +95,18 @@ export function renderComposite(ctx: Ctx, opts: RenderOptions): void {
     ctx.globalAlpha = layer.opacity;
     for (const item of layer.items) {
       if (opts.skip?.has(item.id)) continue;
-      for (const off of wrapOffsets(item)) {
+      for (const off of wrapOffsets(item, area.u0, area.u1)) {
         ctx.save();
-        ctx.translate(off * W, 0);
+        at(off);
         drawItem(ctx, item, W, H, s, opts.project);
         ctx.restore();
       }
     }
     ctx.restore();
   }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
   if (opts.includeScale && opts.project.settings.showScale) opts.onGroup?.('scale', t('Escala'));
-  if (opts.includeScale && opts.project.settings.showScale) drawScaleBar(ctx, W, H, opts.project, W, s);
+  if (opts.includeScale && opts.project.settings.showScale) drawScaleBar(ctx, opts.width, opts.height, opts.project, W, s);
   ctx.restore();
 }
 
@@ -142,8 +188,11 @@ function haloLeft(ctx: Ctx, text: string, size: number, color: string, halo: str
   ctx.fillText(text, 0, 0);
 }
 
-/** Horizontal copies (in map widths) needed so an item crossing the antimeridian shows on both sides. */
-export function wrapOffsets(item: Item): number[] {
+/**
+ * Horizontal copies (in map widths) needed so an item crossing the antimeridian shows on both
+ * sides of the part of the map from `lo` to `hi`.
+ */
+export function wrapOffsets(item: Item, lo = 0, hi = 1): number[] {
   let min: number;
   let max: number;
   if (item.kind === 'label') {
@@ -154,7 +203,7 @@ export function wrapOffsets(item: Item): number[] {
     max = Math.max(...item.points.map((p) => p.u)) + 0.05;
   }
   const out: number[] = [];
-  for (let k = -2; k <= 2; k++) if (max + k > 0 && min + k < 1) out.push(k);
+  for (let k = Math.floor(lo) - 2; k <= Math.ceil(hi) + 1; k++) if (max + k > lo && min + k < hi) out.push(k);
   return out;
 }
 

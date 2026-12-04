@@ -57,6 +57,7 @@ import selectAll from '@tabler/icons/outline/select-all.svg?raw';
 import search from '@tabler/icons/outline/search.svg?raw';
 import focusCentered from '@tabler/icons/outline/focus-centered.svg?raw';
 import magnet from '@tabler/icons/outline/magnet.svg?raw';
+import crop from '@tabler/icons/outline/crop.svg?raw';
 
 const ICONS = {
   copy,
@@ -70,6 +71,7 @@ const ICONS = {
   search,
   'focus-centered': focusCentered,
   magnet,
+  crop,
   'adjustments-horizontal': adjustmentsHorizontal,
   check,
   'stack-2': stack2,

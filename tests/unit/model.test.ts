@@ -10,6 +10,7 @@ import {
   newLabel,
   newRegion,
   newRoute,
+  parseArea,
   parseProject,
   parseProjectFile,
   removeItem,
@@ -195,5 +196,38 @@ describe('límites al importar', () => {
     expect(file('data:image/png;base64,AAAA')).toBe('data:image/png;base64,AAAA');
     expect(file('data:image/svg+xml;base64,AAAA')).toBeNull();
     expect(file('https://example.com/x.png')).toBeNull();
+  });
+});
+
+describe('zona para exportar', () => {
+  it('se guarda con el proyecto y se valida al leerla', () => {
+    const p = createProject();
+    expect(p.settings.exportArea).toBeNull();
+    p.settings.exportArea = { u0: 0.9, u1: 1.1, v0: 0.2, v1: 0.5 };
+    expect(parseProject(JSON.stringify(p)).settings.exportArea).toEqual({ u0: 0.9, u1: 1.1, v0: 0.2, v1: 0.5 });
+  });
+
+  it('corrige zonas raras y descarta las vacías', () => {
+    // Its start is brought into the first map width; at most one map wide and the map's height.
+    expect(parseArea({ u0: 1.25, u1: 3, v0: -1, v1: 2 })).toEqual({ u0: 0.25, u1: 1.25, v0: 0, v1: 1 });
+    expect(parseArea({ u0: 0.5, u1: 0.5, v0: 0.1, v1: 0.2 })).toBeNull();
+    expect(parseArea({ u0: 0.2, u1: 0.5, v0: 0.4, v1: 0.3 })).toBeNull();
+    expect(parseArea({ u0: 'a', u1: 1, v0: 0, v1: 1 })).toBeNull();
+    expect(parseArea(null)).toBeNull();
+  });
+
+  // nameAlong and curve survive a save, and bad values are fixed.
+  it('las curvas y el texto a lo largo de la ruta se guardan', () => {
+    const p = createProject();
+    const l = newLabel(0.5, 0.5);
+    l.curve = 250;
+    const r = newRoute([{ u: 0.1, v: 0.1 }, { u: 0.2, v: 0.2 }]);
+    r.nameAlong = true;
+    addItem(p, l);
+    addItem(p, r);
+    const back = parseProject(JSON.stringify(p));
+    const items = back.layers.flatMap((x) => x.items);
+    expect((items.find((i) => i.kind === 'label') as LabelItem).curve).toBe(100);
+    expect((items.find((i) => i.kind === 'route') as RouteItem).nameAlong).toBe(true);
   });
 });

@@ -24,6 +24,7 @@ import {
   moveItemToLayer,
   moveLayer,
   newRoute,
+  parseArea,
   parseProject,
   parseProjectFile,
   type ProjectFile,
@@ -32,7 +33,7 @@ import {
   type LabelPreset,
 } from './model';
 import { generatePlanetCanvas } from './procedural';
-import { renderComposite } from './render';
+import { areaHeight, renderComposite, type MapArea } from './render';
 import { renderMapSvg } from './svg-export';
 import { buildForm, download, h, slugify, type CustomControl, type FieldDef } from './dom';
 import { TRAVEL_MODES, formatArea, formatDistance, formatDuration, formatNumber, resolveUnit, travelDays } from './units';
@@ -92,6 +93,7 @@ const HINTS: Record<Tool, string> = {
   region: t('Clic para añadir vértices · clic en el primero o Intro para cerrar · Esc cancela'),
   wand: t('Clic dentro de una zona del mapa para crear una región que sigue sus bordes'),
   measure: t('Clic en dos o más puntos para medir · Esc borra la medición'),
+  area: t('Arrastra un rectángulo sobre el mapa para elegir la zona que quieres exportar'),
 };
 
 /** The same hints for touch screens (tap, hold, pinch and the on-screen buttons). */
@@ -102,6 +104,7 @@ const TOUCH_HINTS: Record<Tool, string> = {
   region: t('Toca para añadir vértices y pulsa «Terminar» para cerrar la región'),
   wand: t('Toca dentro de una zona del mapa para crear una región que sigue sus bordes'),
   measure: t('Toca dos o más puntos para medir la distancia'),
+  area: t('Arrastra con un dedo para elegir la zona; con dos, mueve el mapa'),
 };
 
 /** Licences of the libraries bundled into the app (MIT asks to keep their notice with every copy). */
@@ -412,6 +415,123 @@ export class App implements EditorHost {
     download(new Blob([svg], { type: 'image/svg+xml' }), t('{0}-mapa.svg', slugify(this.project.name)));
   }
 
+  /** Output width of an area export, in pixels (set from the area's own resolution when chosen). */
+  private areaWidth = 2048;
+
+  /** "Export → Area of the map…": the flat map, where a rectangle is dragged to choose it. */
+  startAreaExport(): void {
+    this.setView('flat');
+    if (this.compact) this.openDrawer(null);
+    this.editor.select(null);
+    this.editor.setTool('area');
+    const a = this.project.settings.exportArea;
+    if (a) this.areaWidth = this.defaultAreaWidth(a);
+    this.refreshAreaBar();
+  }
+
+  /** The rectangle dragged with the area tool, from flat-view screen corners to map units. */
+  areaChosen(b: { x0: number; y0: number; x1: number; y1: number }): void {
+    if (Math.abs(b.x1 - b.x0) < 8 || Math.abs(b.y1 - b.y0) < 8) return;
+    const f = this.flat;
+    const toU = (x: number) => (x - f.ox) / f.mapW + f.lonShift;
+    const toV = (y: number) => Math.max(0, Math.min(1, (y - f.oy) / (f.mapW / 2)));
+    let u0 = toU(Math.min(b.x0, b.x1));
+    let u1 = toU(Math.max(b.x0, b.x1));
+    // The whole map in view: no further than its edges.
+    if (f.fitsWidth()) {
+      u0 = Math.max(f.lonShift, u0);
+      u1 = Math.min(f.lonShift + 1, u1);
+    }
+    u1 = Math.min(u1, u0 + 1);
+    const area = parseArea({ u0, u1, v0: toV(Math.min(b.y0, b.y1)), v1: toV(Math.max(b.y0, b.y1)) });
+    if (!area) return;
+    this.project.settings.exportArea = area;
+    this.areaWidth = this.defaultAreaWidth(area);
+    this.commit();
+  }
+
+  /** As many pixels as the map image has in that area (at least 1024, at most the export limit). */
+  private defaultAreaWidth(a: MapArea): number {
+    return Math.round(Math.min(MAX_EXPORT_WIDTH, Math.max(1024, (a.u1 - a.u0) * this.baseImageSize.w)));
+  }
+
+  /** Size of the area export, kept within the export limit on both sides. */
+  private areaSize(a: MapArea): { w: number; h: number } {
+    let w = Math.round(Math.min(MAX_EXPORT_WIDTH, Math.max(200, this.areaWidth)));
+    let hgt = areaHeight(w, a);
+    if (hgt > MAX_EXPORT_WIDTH) {
+      w = Math.max(1, Math.floor((w * MAX_EXPORT_WIDTH) / hgt));
+      hgt = areaHeight(w, a);
+    }
+    return { w, h: hgt };
+  }
+
+  /** The chosen area with every visible layer and the scale bar. */
+  exportAreaCanvas(): HTMLCanvasElement | null {
+    const a = this.project.settings.exportArea;
+    if (!a) return null;
+    const { w, h: hgt } = this.areaSize(a);
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = hgt;
+    renderComposite(canvas.getContext('2d')!, { width: w, height: hgt, image: this.baseImage, project: this.project, includeScale: true, area: a });
+    return canvas;
+  }
+
+  async exportAreaPng(): Promise<void> {
+    const canvas = this.exportAreaCanvas();
+    if (!canvas) return;
+    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'));
+    if (blob) download(blob, t('{0}-zona.png', slugify(this.project.name)));
+  }
+
+  exportAreaSvg(): void {
+    const a = this.project.settings.exportArea;
+    if (!a) return;
+    const svg = renderMapSvg(this.project, this.baseImage, this.areaSize(a).w, true, a);
+    download(new Blob([svg], { type: 'image/svg+xml' }), t('{0}-zona.svg', slugify(this.project.name)));
+  }
+
+  /** The bar over the map while choosing an area: its size, the image width and the downloads. */
+  private buildAreaBar(): HTMLElement {
+    const width = h('input', { type: 'number', class: 'exact', min: 200, max: MAX_EXPORT_WIDTH, step: 1, testid: 'area-width', title: t('Ancho de la imagen en píxeles') });
+    width.addEventListener('change', () => {
+      const v = Number(width.value);
+      if (Number.isFinite(v) && v > 0) this.areaWidth = v;
+      this.refreshAreaBar();
+    });
+    this.els.areaWidth = width;
+    this.els.areaInfo = h('span', { class: 'area-info', testid: 'area-info' });
+    this.els.areaSize = h('span', { class: 'muted area-size', testid: 'area-size' });
+    this.els.areaPng = h('button', { class: 'primary', testid: 'area-png', title: t('Descargar la zona como imagen PNG'), onclick: () => void this.exportAreaPng() }, ...withIcon('photo-down', 'PNG'));
+    this.els.areaSvg = h('button', { testid: 'area-svg', title: t('Descargar la zona como SVG'), onclick: () => this.exportAreaSvg() }, ...withIcon('file-vector', 'SVG'));
+    this.els.areaWidthBox = h('label', { class: 'area-width', title: t('Ancho de la imagen en píxeles') }, width, this.els.areaSize);
+    const close = h('button', { class: 'icon', testid: 'area-close', title: t('Cerrar'), 'aria-label': t('Cerrar'), onclick: () => this.editor.setTool('select') }, icon('x', 16));
+    const bar = h('div', { class: 'draw-actions area-actions', testid: 'area-actions', hidden: true }, icon('crop', 18), this.els.areaInfo, this.els.areaWidthBox, this.els.areaPng, this.els.areaSvg, close);
+    this.els.areaBar = bar;
+    return bar;
+  }
+
+  private refreshAreaBar(): void {
+    const bar = this.els.areaBar;
+    if (!bar) return;
+    bar.hidden = this.editor.tool !== 'area';
+    const a = this.project.settings.exportArea;
+    (this.els.areaPng as HTMLButtonElement).disabled = !a;
+    (this.els.areaSvg as HTMLButtonElement).disabled = !a;
+    this.els.areaWidthBox.hidden = !a;
+    if (!a) {
+      this.els.areaInfo.textContent = t('Arrastra sobre el mapa para elegir la zona');
+      return;
+    }
+    const deg = (x: number) => formatNumber(x, x < 10 ? 1 : 0);
+    this.els.areaInfo.textContent = `${deg((a.u1 - a.u0) * 360)}° × ${deg((a.v1 - a.v0) * 180)}°`;
+    const { w, h: hgt } = this.areaSize(a);
+    const input = this.els.areaWidth as HTMLInputElement;
+    if (document.activeElement !== input) input.value = String(w);
+    this.els.areaSize.textContent = `× ${hgt} px`;
+  }
+
   /** The planet as PNG, rendered off-screen so it works from either view. */
   globePngDataUrl(size = 1600): string {
     const look = this.globe?.settings ?? this.pendingGlobe ?? defaultGlobe();
@@ -650,6 +770,8 @@ export class App implements EditorHost {
       }
     }
     this.view = view;
+    // The area is chosen on the flat map.
+    if (view === 'globe' && this.editor.tool === 'area') this.editor.setTool('select');
     this.els.flatView.hidden = view !== 'flat';
     this.els.globeView.hidden = view !== 'globe';
     this.flat.setActive(view === 'flat');
@@ -793,6 +915,7 @@ export class App implements EditorHost {
     const exportMenu = menuButton(withIcon('download', t('Exportar')), [
       { label: t('Imagen del mapa (PNG)'), icon: 'map-down', testid: 'export-map', title: t('Descargar el mapa plano con todas las capas visibles'), onSelect: () => void this.exportMapPng() },
       { label: t('Mapa vectorial (SVG)'), icon: 'file-vector', testid: 'export-svg', title: t('Descargar el mapa plano como SVG, para retocarlo en Inkscape o Illustrator: cada capa en su grupo y los textos como texto'), onSelect: () => this.exportMapSvg() },
+      { label: t('Zona del mapa…'), icon: 'crop', testid: 'export-area', title: t('Elegir un rectángulo del mapa plano y descargar solo esa parte, en PNG o SVG'), onSelect: () => this.startAreaExport() },
       { label: t('Imagen del globo (PNG)'), icon: 'world-download', testid: 'export-globe', title: t('Descargar la vista actual del globo'), onSelect: () => this.exportGlobePng() },
       { label: t('Animación GIF…'), icon: 'movie', testid: 'export-gif', title: t('Crear un GIF del planeta girando'), onSelect: () => this.showGifPanel() },
     ], { testid: 'export-menu', title: t('Exportar') });
@@ -843,7 +966,7 @@ export class App implements EditorHost {
         h('button', { class: 'icon floating', title: t('Encajar / restablecer vista'), 'aria-label': t('Encajar / restablecer vista'), testid: 'fit-view', onclick: () => this.fitView() }, icon('arrows-maximize', 18)),
         drawerButton('right', 'open-props', 'adjustments-horizontal', t('Propiedades')),
       ),
-      h('div', { class: 'overlay-bottom' }, this.els.hint, this.buildDrawActions()),
+      h('div', { class: 'overlay-bottom' }, this.els.hint, this.buildDrawActions(), this.buildAreaBar()),
       this.els.status,
       h('div', { class: 'drop-overlay' }, h('div', {}, icon('upload', 32), h('div', { text: t('Suelta aquí la imagen del mapa o un proyecto .json') }))),
     );
@@ -1236,7 +1359,8 @@ export class App implements EditorHost {
     this.els.labelOptions.hidden = tool !== 'label';
     this.els.wandOptions.hidden = tool !== 'wand';
     this.els.snapOptions.hidden = tool !== 'route' && tool !== 'region';
-    this.els.toolOptions.hidden = tool === 'select' || tool === 'measure';
+    this.els.toolOptions.hidden = tool === 'select' || tool === 'measure' || tool === 'area';
+    this.refreshAreaBar();
     (this.els.undo as HTMLButtonElement).disabled = !this.history.canUndo;
     (this.els.redo as HTMLButtonElement).disabled = !this.history.canRedo;
     this.els.btnFlat.classList.toggle('active', this.view === 'flat');

@@ -7,7 +7,7 @@
 import { googleFamily, googleFontCssUrl } from './fonts';
 import { pathCommands } from './map-icons';
 import type { Project } from './model';
-import { renderComposite } from './render';
+import { areaHeight, renderComposite, type MapArea } from './render';
 
 type Matrix = [number, number, number, number, number, number];
 
@@ -235,11 +235,15 @@ export class SvgContext {
     // The SVG starts empty.
   }
 
-  drawImage(image: CanvasImageSource, x: number, y: number, w: number, h: number): void {
+  /** drawImage(image, x, y, w, h) or, with a source rectangle, (image, sx, sy, sw, sh, x, y, w, h). */
+  drawImage(image: CanvasImageSource, ...args: number[]): void {
+    const [x, y, w, h] = args.length >= 8 ? args.slice(4) : args;
     const c = document.createElement('canvas');
-    c.width = Math.round(w * this.k);
-    c.height = Math.round(h * this.k);
-    c.getContext('2d')!.drawImage(image, 0, 0, c.width, c.height);
+    c.width = Math.max(1, Math.round(w * this.k));
+    c.height = Math.max(1, Math.round(h * this.k));
+    const cc = c.getContext('2d')!;
+    if (args.length >= 8) cc.drawImage(image, args[0], args[1], args[2], args[3], 0, 0, c.width, c.height);
+    else cc.drawImage(image, 0, 0, c.width, c.height);
     const url = c.toDataURL('image/jpeg', 0.92);
     this.body.push(`<image href="${url}" x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" transform="matrix(${this.st.m.map(fmt).join(' ')})" preserveAspectRatio="none"${this.alpha()}/>`);
   }
@@ -318,8 +322,8 @@ export class SvgContext {
  * The flat map as SVG text. `image: false` leaves the base map out (just the drawing, for
  * putting over the image elsewhere).
  */
-export function renderMapSvg(project: Project, image: CanvasImageSource | null, width: number, withImage = true): string {
-  const height = Math.round(width / 2);
+export function renderMapSvg(project: Project, image: CanvasImageSource | null, width: number, withImage = true, area?: MapArea): string {
+  const height = area ? areaHeight(width, area) : Math.round(width / 2);
   const svg = new SvgContext(width, height);
   renderComposite(svg as unknown as CanvasRenderingContext2D, {
     width,
@@ -329,6 +333,7 @@ export function renderMapSvg(project: Project, image: CanvasImageSource | null, 
     project,
     includeScale: true,
     onGroup: (id, name) => svg.group(id, name),
+    area,
   });
   return svg.toString();
 }

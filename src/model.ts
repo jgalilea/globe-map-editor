@@ -1,5 +1,6 @@
 import { t } from './i18n';
 import type { UV } from './geo';
+import type { MapArea } from './render';
 import type { UnitId } from './units';
 import { TRAVEL_MODES } from './units';
 
@@ -186,6 +187,8 @@ export interface Settings {
   gridOpacity: number;
   /** Degrees written along the equator and the prime meridian. */
   gridLabels: boolean;
+  /** Part of the map last chosen for "Export → Area of the map", or null. */
+  exportArea: MapArea | null;
 }
 
 export const GRID_STEPS = [5, 10, 15, 20, 30, 45] as const;
@@ -235,6 +238,7 @@ export function defaultSettings(): Settings {
     gridColor: '#ffffff',
     gridOpacity: 0.45,
     gridLabels: true,
+    exportArea: null,
   };
 }
 
@@ -572,6 +576,19 @@ function parseOffset(raw: unknown): UV | undefined {
   return { u: Math.max(-1, Math.min(1, u)), v: Math.max(-1, Math.min(1, v)) };
 }
 
+/** An export area: u0 in [0, 1), up to a whole map width and height, never empty. */
+export function parseArea(raw: unknown): MapArea | null {
+  if (!isObj(raw)) return null;
+  const [u0, u1, v0, v1] = [raw.u0, raw.u1, raw.v0, raw.v1].map(Number);
+  if (![u0, u1, v0, v1].every(Number.isFinite)) return null;
+  const du = Math.min(1, u1 - u0);
+  const top = Math.max(0, Math.min(1, v0));
+  const bottom = Math.max(0, Math.min(1, v1));
+  if (!(du > 0.001) || !(bottom - top > 0.001)) return null;
+  const start = wrapUnit(u0);
+  return { u0: start, u1: start + du, v0: top, v1: bottom };
+}
+
 /** Parses and sanitises project JSON (from a file or the undo history). Throws on garbage. */
 export function parseProject(input: unknown): Project {
   const raw = typeof input === 'string' ? JSON.parse(input) : input;
@@ -616,6 +633,7 @@ export function parseProject(input: unknown): Project {
       gridColor: str(s.gridColor, d.gridColor, LIMITS.short),
       gridOpacity: Math.min(1, Math.max(0.05, num(s.gridOpacity, d.gridOpacity))),
       gridLabels: bool(s.gridLabels, d.gridLabels),
+      exportArea: parseArea(s.exportArea),
     },
   };
 }

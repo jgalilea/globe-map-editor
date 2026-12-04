@@ -1256,6 +1256,40 @@ button.floating:hover:not(:disabled) {
   pointer-events: auto;
 }
 
+/* Choosing an area to export: its size, the image width and the downloads. */
+.area-actions {
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: calc(100% - 16px);
+}
+
+.area-actions > .ti {
+  margin: 0 2px 0 4px;
+  color: var(--muted);
+}
+
+.area-info {
+  font-weight: 600;
+  white-space: nowrap;
+  padding-right: 4px;
+}
+
+.area-width {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.area-width[hidden] {
+  display: none;
+}
+
+.area-width input {
+  width: 78px;
+}
+
 /* A narrow map: the hint and the drawing buttons go above the scale bar. */
 @container viewport (max-width: 1000px) {
   .overlay-bottom {

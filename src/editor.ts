@@ -8,7 +8,8 @@ import { formatArea, formatDistance, resolveUnit } from './units';
 import type { Bounds, MapView } from './views/types';
 import { wandRegion, type Pixels, type WandOptions } from './wand';
 
-export type Tool = 'select' | 'label' | 'route' | 'region' | 'wand' | 'measure';
+/** `area`: choosing the part of the map to export (not in the toolbar; from the Export menu). */
+export type Tool = 'select' | 'label' | 'route' | 'region' | 'wand' | 'measure' | 'area';
 
 export interface EditorHost {
   readonly project: Project;
@@ -26,6 +27,8 @@ export interface EditorHost {
   /** Pixels of the base map image, for the magic wand. */
   imagePixels(): Pixels | null;
   notify(message: string, error?: boolean): void;
+  /** A rectangle was dragged with the area tool (screen corners on the flat view). */
+  areaChosen(box: { x0: number; y0: number; x1: number; y1: number }): void;
 }
 
 type Handle = { kind: 'vertex' | 'mid' | 'label'; index: number; at: XY };
@@ -800,6 +803,16 @@ export class Editor {
       return;
     }
     this.down = { x: pos.x, y: pos.y, view, id: e.pointerId };
+    if (this.tool === 'area' && view.kind === 'flat') {
+      this.drag = { kind: 'box', itemId: '', index: 0, startUV: { u: 0, v: 0 }, original: [], inserted: false, moved: false, box: { x0: pos.x, y0: pos.y, x1: pos.x, y1: pos.y } };
+      view.setNavigationEnabled(false);
+      try {
+        view.element.setPointerCapture(e.pointerId);
+      } catch {
+        /* synthetic events */
+      }
+      return;
+    }
     if (this.tool !== 'select') return;
     const uv = view.screenToUV(pos.x, pos.y);
     const handle = this.hitHandle(view, pos);
@@ -979,7 +992,8 @@ export class Editor {
     const d = this.drag;
     this.drag = null;
     if (d?.box) {
-      if (d.moved) this.selectInBox(view, d.box);
+      if (d.moved && this.tool === 'area') this.host.areaChosen(d.box);
+      else if (d.moved) this.selectInBox(view, d.box);
       this.host.redrawOverlay();
       return;
     }
@@ -1084,6 +1098,8 @@ export class Editor {
       if (this.measure.length) this.drawInProgress(ctx, view, this.measure, false, '#ffd400');
     }
     this.copy = saved;
+    const area = this.project.settings.exportArea;
+    if (this.tool === 'area' && area && view.kind === 'flat' && !this.drag?.box) this.drawArea(ctx, view, area);
     const hint = this.snapHint;
     if (hint && hint.view === view) {
       ctx.save();
@@ -1110,6 +1126,27 @@ export class Editor {
       ctx.strokeRect(x, y, Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0));
       ctx.restore();
     }
+  }
+
+  /** The export area: everything else darkened, and a dashed frame. */
+  private drawArea(ctx: CanvasRenderingContext2D, view: MapView, a: Bounds): void {
+    const rects: Array<[number, number, number, number]> = [];
+    for (const c of view.copies()) {
+      const p = view.uvToScreen({ u: a.u0, v: a.v0 }, a.u0, c);
+      const q = view.uvToScreen({ u: a.u1, v: a.v1 }, a.u0, c);
+      if (p && q) rects.push([p.x, p.y, q.x - p.x, q.y - p.y]);
+    }
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    for (const r of rects) ctx.rect(...r);
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fill('evenodd');
+    ctx.strokeStyle = '#00e0ff';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([6, 4]);
+    for (const r of rects) ctx.strokeRect(...r);
+    ctx.restore();
   }
 
   private strokeScreen(ctx: CanvasRenderingContext2D, scr: Array<XY | null>): void {

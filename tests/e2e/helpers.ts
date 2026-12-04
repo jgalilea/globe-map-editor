@@ -76,6 +76,7 @@ const MENU_OF: Record<string, string> = {
   'random-planet': 'file-menu',
   'export-map': 'export-menu',
   'export-svg': 'export-menu',
+  'export-area': 'export-menu',
   'export-globe': 'export-menu',
   'export-gif': 'export-menu',
 };
