@@ -230,8 +230,13 @@ export class FlatView implements MapView {
     return this.mapW <= this.width;
   }
 
+  /**
+   * Always one map width either side too. Zoomed in, the copy chosen for an item (around its
+   * first point) may be off screen while the part of it in view is on the next copy: a large
+   * region's handles disappeared when zooming in on its far side.
+   */
   copies(): number[] {
-    return this.fitsWidth() ? [-1, 0, 1] : [0];
+    return [-1, 0, 1];
   }
 
   setNavigationEnabled(enabled: boolean): void {

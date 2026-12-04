@@ -251,6 +251,35 @@ test.describe('regiones', () => {
     expect(await appState<number>(page, `${region}.points[1].u`)).toBeCloseTo(0.75, 2);
   });
 
+  test('con zoom se siguen viendo y moviendo los puntos de una región grande', async ({ page }) => {
+    await openApp(page);
+    // A wide region: its first point is far west, the zoom goes far east.
+    await page.evaluate(() => {
+      const app = (window as any).__app;
+      app.editor.setTool('region');
+      for (const q of [[0.1, 0.3], [0.9, 0.3], [0.9, 0.6], [0.1, 0.6]]) app.editor.addPoint({ u: q[0], v: q[1] }, app.flat);
+      app.editor.finishDrawing();
+    });
+    const region = 'app.project.layers[1].items[0]';
+    const view = (await page.getByTestId('flat-view').boundingBox())!;
+    const at = async (u: number, v: number) => {
+      const p = await page.evaluate(([u, v]) => (window as any).__app.flat.uvToScreen({ u, v }), [u, v]);
+      return { x: view.x + p.x, y: view.y + p.y };
+    };
+    // Zoom in on the north-east corner (it stays where it is on screen).
+    const corner = await at(0.9, 0.3);
+    await page.evaluate(([x, y]) => (window as any).__app.flat.zoomAt(x, y, 5), [corner.x - view.x, corner.y - view.y]);
+    expect(await appState<boolean>(page, 'app.flat.fitsWidth()')).toBe(false);
+    // Its handle is still there: dragging it moves the corner, not the map.
+    const ox = await appState<number>(page, 'app.flat.ox');
+    await page.mouse.move(corner.x, corner.y);
+    await page.mouse.down();
+    await page.mouse.move(corner.x, corner.y + 60, { steps: 5 });
+    await page.mouse.up();
+    expect(await appState<number>(page, 'app.flat.ox')).toBe(ox);
+    expect(await appState<number>(page, `${region}.points[1].v`)).toBeGreaterThan(0.31);
+  });
+
   test('el nombre de una región se puede arrastrar a otro sitio y volver a centrar', async ({ page }) => {
     await openApp(page);
     await drawPath(page, 'region', [[0.3, 0.3], [0.5, 0.3], [0.5, 0.5], [0.3, 0.5]]);

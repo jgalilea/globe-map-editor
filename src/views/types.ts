@@ -14,9 +14,9 @@ export interface MapView {
    */
   uvToScreen(p: UV, refU?: number, copy?: number): XY | null;
   /**
-   * Horizontal copies to draw and hit-test overlays at. On a fitted flat map a path that
-   * crosses the antimeridian leaves one side and comes back on the other, so it is drawn
-   * at -1, 0 and +1 map widths (clipped to the map). Otherwise just [0].
+   * Horizontal copies to draw and hit-test overlays at. The flat map repeats sideways, so a
+   * path is drawn at -1, 0 and +1 map widths (clipped to the map when it all fits). The globe
+   * has just [0].
    */
   copies(): number[];
   /** Enables/disables panning, zooming and rotating with the pointer. */
