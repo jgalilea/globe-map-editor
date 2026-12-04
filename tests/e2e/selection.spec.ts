@@ -177,3 +177,28 @@ test('una capa bloqueada no se selecciona ni se mueve en el mapa', async ({ page
   await regionLayer.getByTestId('layer-lock').click();
   expect(await locked()).toBe(false);
 });
+
+test('las flechas mueven lo seleccionado y se deshace de una vez', async ({ page }) => {
+  await openApp(page);
+  await threeItems(page);
+  await clickMap(page, 0.2, 0.3);
+  await page.keyboard.down('Shift');
+  await clickMap(page, 0.3, 0.3);
+  await page.keyboard.up('Shift');
+  const before = (await items(page)).filter((i) => i.kind === 'label');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Shift+ArrowDown');
+  const after = (await items(page)).filter((i) => i.kind === 'label');
+  for (const [i, b] of before.entries()) {
+    expect(after[i].u).toBeGreaterThan(b.u);
+    expect(after[i].v).toBeGreaterThan(b.v);
+    // Screen pixels, not map units: a few pixels is a tiny step.
+    expect(after[i].u - b.u).toBeLessThan(0.01);
+  }
+  // The two labels moved by the same amount.
+  expect(after[0].u - before[0].u).toBeCloseTo(after[1].u - before[1].u, 6);
+  await page.waitForTimeout(600);
+  await page.keyboard.press('Control+z');
+  const undone = (await items(page)).filter((i) => i.kind === 'label');
+  expect(undone.map((l) => [l.u, l.v])).toEqual(before.map((l) => [l.u, l.v]));
+});

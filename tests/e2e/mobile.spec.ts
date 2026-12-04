@@ -85,7 +85,10 @@ test.describe('móvil', () => {
     const help = page.getByTestId('help-dialog');
     await expect(help).toBeInViewport();
     await expect(help).toContainText('Pellizcar');
+    await expect(help).toContainText('Dos dedos');
+    await expect(help).toContainText('Seleccionar varios');
     await expect(help).not.toContainText('Ctrl+Z');
+    await expect(help).not.toContainText('Flechas');
   });
 
   test('pellizcar hace zoom en el mapa plano', async ({ page }) => {
@@ -215,7 +218,11 @@ test('la ayuda muestra los atajos y las licencias de terceros', async ({ page })
   const help = page.getByTestId('help-dialog');
   await expect(help).toBeVisible();
   await expect(help).toContainText('Ctrl+Z');
+  await expect(help).toContainText('Flechas');
+  await expect(help).toContainText('doble clic');
+  await expect(help).toContainText('Arrastrar un punto ◦');
   await expect(help).not.toContainText('Pellizcar');
+  await expect(help).not.toContainText('Dos dedos');
   await page.getByTestId('third-party-licenses').locator('summary').click();
   const text = await page.getByTestId('third-party-licenses').locator('pre').textContent();
   for (const notice of ['three.js authors', 'Matt DesLauriers', 'Paweł Kuna', 'Permission is hereby granted']) expect(text).toContain(notice);

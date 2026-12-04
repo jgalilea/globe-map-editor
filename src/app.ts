@@ -1150,6 +1150,19 @@ export class App implements EditorHost {
       case 'Backspace':
         if (this.editor.deleteSelected()) e.preventDefault();
         break;
+      case 'ArrowLeft':
+      case 'ArrowRight':
+      case 'ArrowUp':
+      case 'ArrowDown': {
+        // Sliders, radio buttons and menus use the arrows themselves.
+        if (this.editor.drawing.length || e.defaultPrevented || (target instanceof HTMLInputElement && (target.type === 'range' || target.type === 'radio'))) break;
+        if (target.closest?.('[role="menu"]')) break;
+        const step = e.shiftKey ? 10 : 1;
+        const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+        const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+        if (this.editor.nudge(this.activeView(), dx, dy)) e.preventDefault();
+        break;
+      }
     }
   }
 
@@ -2011,11 +2024,16 @@ function helpLines(): Node[] {
   const lines: Array<[string, string]> = touchFirst()
     ? [
         [t('Tocar'), t('Seleccionar, o añadir un punto con la herramienta activa')],
-        [t('Arrastrar'), t('Mover el mapa, o un punto del elemento seleccionado')],
+        [t('Arrastrar'), t('Mover el mapa o girar el globo; sobre el elemento seleccionado, moverlo o mover sus puntos')],
         [t('Pellizcar'), 'Zoom'],
+        [t('Dos dedos'), t('Desplazar el mapa, también mientras dibujas o editas')],
+        [t('Arrastrar un punto ◦'), t('Añadir un vértice entre otros dos')],
         [t('Mantener pulsado un punto'), t('Borrarlo')],
         [t('Terminar'), t('Acabar la ruta o la región que estás dibujando')],
+        [t('Tocar el último punto'), t('También termina; en una región, tocar el primero la cierra')],
         [t('Último punto'), t('Quitar el último punto dibujado')],
+        [t('Seleccionar varios'), t('Cada toque añade o quita un elemento; arrastrar en un hueco selecciona con un rectángulo')],
+        [t('Duplicar · Copiar · Pegar'), t('Botones del panel de propiedades')],
       ]
     : [
         ['V', t('Seleccionar y editar')],
@@ -2024,15 +2042,20 @@ function helpLines(): Node[] {
         ['G', t('Dibujar región')],
         ['W', t('Varita: región que sigue los bordes del mapa')],
         ['M', t('Medir distancias')],
-        [t('Intro'), t('Terminar ruta/región')],
+        [t('Intro / doble clic / clic derecho'), t('Terminar ruta/región')],
+        [t('Clic en el primer vértice'), t('Cerrar la región')],
         ['Esc', t('Cancelar / deseleccionar')],
         [t('Supr'), t('Borrar elemento')],
+        [t('Arrastrar'), t('Mover el mapa o girar el globo; sobre el elemento seleccionado, moverlo o mover sus puntos')],
+        [t('Arrastrar un punto ◦'), t('Añadir un vértice entre otros dos')],
         [t('Alt+clic'), t('Borrar un punto')],
+        [t('Flechas'), t('Mover lo seleccionado (con Mayús, más rápido)')],
         [t('Mayús+clic / Mayús+arrastrar'), t('Seleccionar varios')],
+        [t('Mayús+clic en la lista de capas'), t('Añadir o quitar de la selección')],
         ['Ctrl+A', t('Seleccionar todo')],
         ['Ctrl+D', t('Duplicar')],
         ['Ctrl+C / Ctrl+X / Ctrl+V', t('Copiar / cortar / pegar')],
-        ['Ctrl+Z / Ctrl+Y', t('Deshacer / rehacer')],
+        ['Ctrl+Z / Ctrl+Y', t('Deshacer / rehacer (también Ctrl+Mayús+Z)')],
         ['Ctrl+S / Ctrl+O', t('Guardar / abrir proyecto')],
         [t('Rueda'), 'Zoom'],
       ];
@@ -2049,7 +2072,7 @@ function helpLines(): Node[] {
     ),
     h('p', { class: 'muted', text: t('Las capas de arriba se dibujan encima. Los elementos nuevos van a la capa activa si es del tipo adecuado.') }),
     h('h3', { text: touch ? t('Gestos') : t('Atajos de teclado') }),
-    h('div', { class: 'shortcuts' }, ...lines.map(([k, t]) => h('div', {}, h('kbd', { text: k }), h('span', { text: t })))),
+    h('div', { class: 'shortcuts' }, ...lines.map(([k, t]) => h('div', {}, h('kbd', { text: k.replace(' ◦', '\u00a0◦') }), h('span', { text: t })))),
     h('p', { class: 'credits muted', text: t('Hecho con three.js, gifenc y Tabler Icons, con licencia MIT.') }),
     h('details', { class: 'licenses', testid: 'third-party-licenses' }, h('summary', { text: t('Licencias de terceros') }), h('pre', { text: THIRD_PARTY_LICENSES })),
   ];

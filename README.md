@@ -162,7 +162,7 @@ On narrow screens (a phone, or a tablet in portrait):
 
 While you draw, **Finish**, **Last point** and **Cancel** buttons appear. They stand in for Enter, removing the last point and Esc.
 
-Pinch to zoom and drag to move the map. Touch and hold a point to delete it. Control points are bigger when you use touch. A tablet in landscape shows all three panels, as on desktop; without a mouse, the active layer shows its move and delete buttons.
+Pinch to zoom and drag to move the map; two fingers move it while you draw or edit. Touch and hold a point to delete it. Control points are bigger when you use touch. A tablet in landscape shows all three panels, as on desktop; without a mouse, the active layer shows its move and delete buttons.
 
 <p align="center">
   <img src="docs/screenshots/phone.webp" alt="The editor on a phone: the map fills the screen, with buttons to open the layers and properties drawers, and the tools in a bar at the bottom." width="270">
@@ -180,7 +180,7 @@ Pinch to zoom and drag to move the map. Touch and hold a point to delete it. Con
 | G | Draw a region |
 | W | Magic wand |
 | M | Measure |
-| Enter | Finish the route or region |
+| Enter / double-click / right-click | Finish the route or region |
 | Esc | Cancel or deselect |
 | Delete / Backspace | Delete the selected items |
 | Shift+click / Shift+drag | Add to the selection / select with a rectangle |
@@ -188,9 +188,12 @@ Pinch to zoom and drag to move the map. Touch and hold a point to delete it. Con
 | Ctrl+D | Duplicate |
 | Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut / paste (at the pointer) |
 | Alt+click | Delete a point |
-| Ctrl+Z / Ctrl+Y | Undo / redo |
+| Arrow keys | Nudge the selected items (Shift: bigger steps) |
+| Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) | Undo / redo |
 | Ctrl+S / Ctrl+O | Save / open a project |
 | Mouse wheel | Zoom |
+
+The **Help** button (?) lists these, or the touch gestures on a phone or tablet.
 
 ## Languages
 

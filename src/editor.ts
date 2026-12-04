@@ -267,6 +267,29 @@ export class Editor {
     return copies.length;
   }
 
+  private nudgeTimer = 0;
+
+  /**
+   * Arrow keys: moves the selected (unlocked) items by a few screen pixels of `view`, so the
+   * step stays small when zoomed in. Repeated presses make a single undo step.
+   */
+  nudge(view: MapView, dx: number, dy: number): boolean {
+    const items = this.selectedIds.filter((id) => !this.isLocked(id)).map((id) => findItem(this.project, id)!.item);
+    if (!items.length) return false;
+    const first = items[0];
+    const at = first.kind === 'label' ? first : first.points[0];
+    // Screen pixels per map pixel there (the map is W × W/2 pixels); 1 when off screen.
+    const k = this.eachCopy(view, () => this.screenScale(view, at)) || 1;
+    const W = this.host.compositeWidth();
+    const du = dx / k / W;
+    const dv = dy / k / (W / 2);
+    for (const it of items) moveItem(it, du, dv);
+    this.host.changed();
+    clearTimeout(this.nudgeTimer);
+    this.nudgeTimer = window.setTimeout(() => this.host.commit(), 400);
+    return true;
+  }
+
   /** Esc: cancel drawing, then clear measure, then deselect. */
   escape(): void {
     if (this.drawing.length) this.drawing = [];
@@ -695,13 +718,9 @@ export class Editor {
       for (const g of d.group) {
         const it = findItem(this.project, g.id)?.item;
         if (!it) continue;
-        if (it.kind === 'label') {
-          it.u = wrapU(g.original[0].u + du);
-          it.v = clampV(g.original[0].v + dv);
-        } else {
-          it.points = g.original.map((o) => ({ u: o.u + du, v: clampV(o.v + dv) }));
-          this.normalisePoints(it.points);
-        }
+        if (it.kind === 'label') [it.u, it.v] = [g.original[0].u, g.original[0].v];
+        else it.points = g.original.map((o) => ({ ...o }));
+        moveItem(it, du, dv);
       }
       this.host.changed();
       return;
@@ -1010,6 +1029,18 @@ export class Editor {
     }
     ctx.restore();
   }
+}
+
+/** Moves an item by (du, dv) map units, keeping its first point's u in [0, 1). */
+function moveItem(it: Item, du: number, dv: number): void {
+  if (it.kind === 'label') {
+    it.u = wrapU(it.u + du);
+    it.v = clampV(it.v + dv);
+    return;
+  }
+  it.points = it.points.map((o) => ({ u: o.u + du, v: clampV(o.v + dv) }));
+  const shift = Math.floor(it.points[0].u);
+  if (shift) for (const p of it.points) p.u -= shift;
 }
 
 /** Middle of the box around some items (for pasting them where the pointer is). */

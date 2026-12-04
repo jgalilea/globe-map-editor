@@ -1345,20 +1345,22 @@ button.floating:hover:not(:disabled) {
   margin-top: 5px;
 }
 
+/* A two-column table: the keys (as wide as the longest, at most 40 %) and what they do. */
 .shortcuts {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px 16px;
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
+  gap: 7px 12px;
+  align-items: baseline;
 }
 
 .shortcuts > div {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
+  display: contents;
 }
 
 .shortcuts kbd {
-  white-space: nowrap;
+  justify-self: start;
+  white-space: normal;
+  text-align: left;
 }
 
 .shortcuts span {
@@ -1784,10 +1786,6 @@ button.floating:hover:not(:disabled) {
   .field-color,
   .field-custom {
     grid-template-columns: 96px minmax(0, 1fr) auto auto;
-  }
-
-  .shortcuts {
-    grid-template-columns: 1fr;
   }
 
   .toast {
