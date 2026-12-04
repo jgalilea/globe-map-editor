@@ -412,4 +412,7 @@ export const EN: Record<string, string> = {
   Automático: 'Automatic',
   Claro: 'Light',
   Oscuro: 'Dark',
+  'Volver a poner el nombre en el centro de la región': 'Put the name back in the middle of the region',
+  'Centrar nombre': 'Centre name',
+  'Arrastra el nombre en el mapa para moverlo.': 'Drag the name on the map to move it.',
 };

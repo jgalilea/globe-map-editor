@@ -138,6 +138,8 @@ export interface RegionItem {
   showArea: boolean;
   labelSize: number;
   labelColor: string;
+  /** Where the name goes, from the region's centre (it moves with the region). None: centred. */
+  labelOffset?: UV;
 }
 
 export type Item = LabelItem | RouteItem | RegionItem;
@@ -502,9 +504,19 @@ function parseItem(raw: unknown): Item | null {
       showArea: bool(raw.showArea, d.showArea),
       labelSize: rng(raw.labelSize, d.labelSize, 4, 400),
       labelColor: str(raw.labelColor, d.labelColor, LIMITS.short),
+      labelOffset: parseOffset(raw.labelOffset),
     };
   }
   return null;
+}
+
+/** A region's name offset: two finite numbers, at most a map width/height away. */
+function parseOffset(raw: unknown): UV | undefined {
+  if (!isObj(raw)) return undefined;
+  const u = Number(raw.u);
+  const v = Number(raw.v);
+  if (!Number.isFinite(u) || !Number.isFinite(v)) return undefined;
+  return { u: Math.max(-1, Math.min(1, u)), v: Math.max(-1, Math.min(1, v)) };
 }
 
 /** Parses and sanitises project JSON (from a file or the undo history). Throws on garbage. */

@@ -303,16 +303,55 @@ function drawRegion(ctx: Ctx, r: RegionItem, W: number, H: number, s: number, pr
   }
   const lines = regionInfoText(r, project);
   if (lines.length) {
-    const c = polygonCentroid(r.points);
+    const c = regionLabelAt(r);
     ctx.translate(c.u * W, c.v * H);
     lines.forEach((line, i) => {
-      const size = (i === 0 && r.showName ? r.labelSize : r.labelSize * 0.6) * s;
-      ctx.font = `${i === 0 && r.showName ? 'bold ' : ''}${size}px Georgia, serif`;
-      haloText(ctx, line, size, i === 0 && r.showName ? size * 0.12 : 0, r.labelColor, 'rgba(0,0,0,0.65)');
+      const { size, font, spacing } = regionLineStyle(r, i, s);
+      ctx.font = font;
+      haloText(ctx, line, size, spacing, r.labelColor, 'rgba(0,0,0,0.65)');
       ctx.translate(0, size * 1.15);
     });
   }
   ctx.restore();
+}
+
+/** Where a region's name is drawn: its centre, moved by `labelOffset` if the user dragged it. */
+export function regionLabelAt(r: RegionItem): UV {
+  const c = polygonCentroid(r.points);
+  return r.labelOffset ? { u: c.u + r.labelOffset.u, v: c.v + r.labelOffset.v } : c;
+}
+
+/** Size, font and letter spacing of line `i` of a region's text (the name is bigger). */
+function regionLineStyle(r: RegionItem, i: number, s: number): { size: number; font: string; spacing: number } {
+  const name = i === 0 && r.showName;
+  const size = (name ? r.labelSize : r.labelSize * 0.6) * s;
+  return { size, font: `${name ? 'bold ' : ''}${size}px Georgia, serif`, spacing: name ? size * 0.12 : 0 };
+}
+
+/**
+ * Box of a region's text in map pixels, around `regionLabelAt` (for picking and dragging it),
+ * or null when it shows no text.
+ */
+export function measureRegionLabel(ctx: Ctx, r: RegionItem, project: Project, s: number): { w: number; top: number; bottom: number } | null {
+  const lines = regionInfoText(r, project);
+  if (!lines.length) return null;
+  ctx.save();
+  let w = 0;
+  let y = 0;
+  let top = 0;
+  let bottom = 0;
+  lines.forEach((line, i) => {
+    const { size, font, spacing } = regionLineStyle(r, i, s);
+    ctx.font = font;
+    const chars = [...line];
+    const lw = chars.reduce((a, c) => a + ctx.measureText(c).width, 0) + spacing * Math.max(0, chars.length - 1);
+    w = Math.max(w, lw);
+    if (i === 0) top = -size * 0.6;
+    bottom = y + size * 0.6;
+    y += size * 1.15;
+  });
+  ctx.restore();
+  return { w, top, bottom };
 }
 
 /** Light or dark contrast colour for a hex colour. */

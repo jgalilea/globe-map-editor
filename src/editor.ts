@@ -1,9 +1,9 @@
 import { t } from './i18n';
 import type { UV, XY } from './geo';
-import { clampV, densify, distToSegment, pathLength, pointInPolygon, polygonArea, samplePath, unwrapNear, uvDistance, wrapU } from './geo';
-import type { Item, LabelPreset, Project } from './model';
+import { clampV, densify, distToSegment, pathLength, pointInPolygon, polygonArea, polygonCentroid, samplePath, unwrapNear, uvDistance, wrapU } from './geo';
+import type { Item, LabelPreset, Project, RegionItem } from './model';
 import { addItem, findItem, findLayer, newLabel, newRegion, newRoute } from './model';
-import { REFERENCE_WIDTH, measureLabel } from './render';
+import { REFERENCE_WIDTH, measureLabel, measureRegionLabel, regionLabelAt } from './render';
 import { formatArea, formatDistance, resolveUnit } from './units';
 import type { MapView } from './views/types';
 import { wandRegion, type Pixels, type WandOptions } from './wand';
@@ -31,7 +31,8 @@ export interface EditorHost {
 type Handle = { kind: 'vertex' | 'mid' | 'label'; index: number; at: XY };
 
 interface Drag {
-  kind: 'vertex' | 'mid' | 'label' | 'move';
+  /** `name`: a region's name, moved on its own (`original` holds where it was). */
+  kind: 'vertex' | 'mid' | 'label' | 'move' | 'name';
   itemId: string;
   index: number;
   startUV: UV;
@@ -203,10 +204,24 @@ export class Editor {
     if (!list.length) {
       this.drawShift = Math.floor(p.u);
       list.push({ u: p.u - this.drawShift, v: p.v });
-    } else if (view?.kind === 'flat') list.push({ u: p.u - this.drawShift, v: p.v });
+    } else if (view?.kind === 'flat') list.push({ u: this.flatU(view, list[list.length - 1], p), v: p.v });
     else list.push(unwrapNear(list[list.length - 1], p));
     if (this.tool === 'measure') this.host.measureChanged();
     this.host.redrawOverlay();
+  }
+
+  /**
+   * `u` of a new point on the flat map: the previous point's `u` plus the horizontal distance
+   * between the two as they are drawn now. The flat map repeats sideways, and after panning or
+   * turning it the click may fall on another copy of the map than the one the previous point
+   * is drawn on: taking the click's own `u` put the point a whole map width away.
+   */
+  private flatU(view: MapView, prev: UV, p: UV): number {
+    const a = view.uvToScreen(prev);
+    const b = view.uvToScreen(p);
+    const next = view.uvToScreen(p, p.u, 1);
+    if (!a || !b || !next || next.x === b.x) return unwrapNear(prev, p).u;
+    return prev.u + (b.x - a.x) / (next.x - b.x);
   }
 
   finishDrawing(): Item | null {
@@ -367,7 +382,25 @@ export class Editor {
     return null;
   }
 
+  /** Screen box of a region's name (and area), or null when it shows no text or is out of view. */
+  private regionNameBox(view: MapView, item: RegionItem): { x0: number; y0: number; x1: number; y1: number } | null {
+    const box = measureRegionLabel(this.measureCtx, item, this.project, this.host.compositeWidth() / REFERENCE_WIDTH);
+    if (!box) return null;
+    const c = regionLabelAt(item);
+    const at = this.scr(view, c, item.points[0].u);
+    const k = this.screenScale(view, c);
+    if (!at || !k) return null;
+    return { x0: at.x - (box.w * k) / 2 - 4, x1: at.x + (box.w * k) / 2 + 4, y0: at.y + box.top * k - 3, y1: at.y + box.bottom * k + 3 };
+  }
+
+  private hitsRegionName(view: MapView, item: RegionItem, pos: XY): boolean {
+    const b = this.regionNameBox(view, item);
+    return !!b && pos.x >= b.x0 && pos.x <= b.x1 && pos.y >= b.y0 && pos.y <= b.y1;
+  }
+
   private hitsItem(view: MapView, item: Item, pos: XY, uv: UV | null): boolean {
+    // A region's name selects it too, even when the region has no fill.
+    if (item.kind === 'region' && this.hitsRegionName(view, item, pos)) return true;
     if (item.kind === 'label') {
       const at = this.scr(view, item);
       if (!at) return false;
@@ -448,6 +481,11 @@ export class Editor {
       }
       return;
     }
+    // The selected region's name is dragged on its own (it may hide regions inside a continent).
+    if (item?.kind === 'region' && uv && this.eachCopy(view, () => this.hitsRegionName(view, item, pos))) {
+      this.startDrag(view, e, { kind: 'name', itemId: item.id, index: 0, startUV: uv });
+      return;
+    }
     if (item && uv && this.eachCopy(view, () => this.hitsItem(view, item, pos, uv))) {
       this.startDrag(view, e, { kind: item.kind === 'label' ? 'label' : 'move', itemId: item.id, index: 0, startUV: uv });
     }
@@ -456,7 +494,8 @@ export class Editor {
   private startDrag(view: MapView, e: PointerEvent, d: Pick<Drag, 'kind' | 'itemId' | 'index' | 'startUV'>): void {
     const item = findItem(this.project, d.itemId)?.item;
     if (!item) return;
-    const original = item.kind === 'label' ? [{ u: item.u, v: item.v }] : item.points.map((p) => ({ ...p }));
+    const original =
+      item.kind === 'label' ? [{ u: item.u, v: item.v }] : d.kind === 'name' && item.kind === 'region' ? [regionLabelAt(item)] : item.points.map((p) => ({ ...p }));
     this.drag = { ...d, original, inserted: false, moved: false };
     view.setNavigationEnabled(false);
     try {
@@ -484,6 +523,12 @@ export class Editor {
         const target = d.kind === 'label' ? { u: d.original[0].u + p.u - start.u, v: d.original[0].v + p.v - start.v } : p;
         item.u = wrapU(target.u);
         item.v = clampV(target.v);
+      } else if (d.kind === 'name') {
+        if (item.kind !== 'region') return;
+        const p = unwrapNear(d.startUV, uv);
+        const c = polygonCentroid(item.points);
+        const at = { u: d.original[0].u + p.u - d.startUV.u, v: clampV(d.original[0].v + p.v - d.startUV.v) };
+        item.labelOffset = { u: at.u - c.u, v: at.v - c.v };
       } else if (d.kind === 'move') {
         const start = d.startUV;
         const p = unwrapNear(start, uv);
@@ -637,6 +682,9 @@ export class Editor {
       ctx.globalAlpha = 1;
       ctx.setLineDash([5, 4]);
       this.strokeScreen(ctx, this.screenPath(view, samples, item.points[0].u));
+      // The name can be dragged: a box like a label's shows it.
+      const box = item.kind === 'region' ? this.regionNameBox(view, item) : null;
+      if (box) ctx.strokeRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
     }
     ctx.setLineDash([]);
     // Many vertices (e.g. from the magic wand): smaller handles and no mid-points, to keep it readable.

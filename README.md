@@ -85,6 +85,8 @@ On the flat map a route runs straight across the map as you see it. On the globe
 
 Regions are polygons with a colour fill, or transparent (opacity 0). Use them for continents, countries or kingdoms. They can show their name and **area**.
 
+The name goes in the middle of the region. To move it (for example, when a continent's name covers the regions inside it), select the region and drag its name; **Centre name** in its properties puts it back. Moving the region takes the name along. There is no limit on the number of points; the magic wand keeps its outlines to 400 points at most.
+
 ### Magic wand (W)
 
 Click inside an area of the image (a continent, a sea, a coloured country…) to create a region that **follows the borders drawn** on the map. Over the map you can adjust the colour tolerance and the outline simplification, and choose whether holes such as lakes and text are filled. Afterwards it edits like any other region.

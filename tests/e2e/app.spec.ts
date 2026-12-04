@@ -224,6 +224,104 @@ test.describe('regiones', () => {
     await page.getByTestId('undo').click();
     expect(await compositePixel(page, 0.25, 0.25)).toEqual(shown);
   });
+
+  test('el nombre de una región se puede arrastrar a otro sitio y volver a centrar', async ({ page }) => {
+    await openApp(page);
+    await drawPath(page, 'region', [[0.3, 0.3], [0.5, 0.3], [0.5, 0.5], [0.3, 0.5]]);
+    const region = 'app.project.layers[1].items[0]';
+    const points = await appState<unknown>(page, `${region}.points`);
+    // The name starts in the middle; drag it to the lower left corner of the region.
+    const from = await flatPoint(page, 0.4, 0.4);
+    const to = await flatPoint(page, 0.34, 0.46);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 6; i++) await page.mouse.move(from.x + ((to.x - from.x) * i) / 6, from.y + ((to.y - from.y) * i) / 6);
+    await page.mouse.up();
+    const offset = await appState<{ u: number; v: number }>(page, `${region}.labelOffset`);
+    expect(offset.u).toBeCloseTo(-0.06, 2);
+    expect(offset.v).toBeCloseTo(0.06, 2);
+    // Only the name moved, not the region.
+    expect(await appState<unknown>(page, `${region}.points`)).toEqual(points);
+    await page.evaluate(() => (window as any).__app.editor.select(null));
+    // Clicking on the name (now off the centre) selects the region again.
+    await page.mouse.click(to.x, to.y);
+    expect(await appState<string | null>(page, 'app.editor.selectedId')).toBe(await appState<string>(page, `${region}.id`));
+    // It is saved with the project.
+    const saved = await page.evaluate(() => JSON.parse((window as any).__app.snapshot()));
+    expect(saved.layers[1].items[0].labelOffset).toEqual(offset);
+    // Undo puts it back in the middle; redo moves it again; the button centres it.
+    await page.getByTestId('undo').click();
+    expect(await appState<unknown>(page, `${region}.labelOffset`)).toBeUndefined();
+    await page.getByTestId('redo').click();
+    expect(await appState<unknown>(page, `${region}.labelOffset`)).toEqual(offset);
+    await page.evaluate(() => (window as any).__app.editor.select((window as any).__app.project.layers[1].items[0].id));
+    await page.getByTestId('region-name-centre').click();
+    expect(await appState<unknown>(page, `${region}.labelOffset`)).toBeUndefined();
+  });
+});
+
+test.describe('regiones al desplazar el mapa', () => {
+  /** Screen point where a map UV is drawn now (the copy the user sees). */
+  const onScreen = async (page: import('@playwright/test').Page, u: number, v: number) => {
+    const box = (await page.getByTestId('flat-view').boundingBox())!;
+    const at = await page.evaluate(([u, v]) => (window as any).__app.flat.uvToScreen({ u, v }), [u, v]);
+    return { x: box.x + at.x, y: box.y + at.y };
+  };
+  const drag = async (page: import('@playwright/test').Page, from: { x: number; y: number }, dx: number, dy = 0) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 8; i++) await page.mouse.move(from.x + (dx * i) / 8, from.y + (dy * i) / 8);
+    await page.mouse.up();
+  };
+
+  test('con el mapa ampliado, desplazarlo no lleva los puntos nuevos a otra copia del mapa', async ({ page }) => {
+    await openApp(page);
+    const box = (await page.getByTestId('flat-view').boundingBox())!;
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
+    // Zoomed in: the map is a bit wider than the screen and repeats sideways.
+    await page.evaluate(([x, y]) => (window as any).__app.flat.zoomAt(x, y, 1.5), [box.width / 2, box.height / 2]);
+    await page.getByTestId('tool-region').click();
+    await page.mouse.click(box.x + 60, cy);
+    const first = await appState<{ u: number; v: number }>(page, 'app.editor.drawing[0]');
+    // Drag the map sideways a bit at a time until the first point is drawn on a copy of the
+    // map other than the one a click there falls on (what used to send points a map away).
+    let p = { x: 0, y: 0 };
+    let found = false;
+    for (let i = 0; i < 40 && !found; i++) {
+      await drag(page, { x: cx - 50, y: cy + 80 }, 60);
+      p = await onScreen(page, first.u, first.v);
+      if (p.x < box.x + 20 || p.x > box.x + box.width - 80) continue;
+      const clickU = await page.evaluate(([x, y]) => (window as any).__app.flat.screenToUV(x, y).u, [p.x - box.x, p.y - box.y]);
+      found = Math.round(clickU - first.u) !== 0;
+    }
+    expect(found).toBe(true);
+    // Two more points right next to the first one, where it is drawn now.
+    await page.mouse.click(p.x + 40, p.y);
+    await page.mouse.click(p.x + 40, p.y + 40);
+    const pts = await appState<Array<{ u: number; v: number }>>(page, 'app.editor.drawing');
+    expect(pts).toHaveLength(3);
+    // All close together: none jumped a whole map width away.
+    for (const q of pts) expect(Math.abs(q.u - first.u)).toBeLessThan(0.1);
+  });
+
+  test('con el mapa entero, girarlo entre clics mantiene la línea donde se ve', async ({ page }) => {
+    await openApp(page);
+    await page.getByTestId('tool-region').click();
+    // A point near the right edge of the map…
+    await clickMap(page, 0.9, 0.5);
+    const first = await appState<{ u: number; v: number }>(page, 'app.editor.drawing[0]');
+    // …turn the map so that point is now on the left half…
+    const box = (await page.getByTestId('flat-view').boundingBox())!;
+    await drag(page, { x: box.x + box.width / 2, y: box.y + box.height / 2 }, -box.width * 0.5);
+    // …and click just to its right, where it is drawn now.
+    const p = await onScreen(page, first.u, first.v);
+    await page.mouse.click(p.x + 40, p.y);
+    const pts = await appState<Array<{ u: number; v: number }>>(page, 'app.editor.drawing');
+    expect(pts).toHaveLength(2);
+    expect(pts[1].u - first.u).toBeGreaterThan(0);
+    expect(pts[1].u - first.u).toBeLessThan(0.1);
+  });
 });
 
 test.describe('escala y medición', () => {

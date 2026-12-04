@@ -1505,7 +1505,22 @@ export class App implements EditorHost {
       { key: 'labelSize', label: t('Tamaño texto'), type: 'range', min: 8, max: 120, step: 1 },
       { key: 'labelColor', label: t('Color texto'), type: 'color' },
     ];
-    return buildForm(item, fields, live, this.itemFormCommit, { defaults: () => newRegion([], '', continent), id: 'region' });
+    // The name is dragged on the map; this puts it back in the middle of the region.
+    const centre = h('button', {
+      testid: 'region-name-centre',
+      title: t('Volver a poner el nombre en el centro de la región'),
+      onclick: () => {
+        if (!item.labelOffset) return;
+        delete item.labelOffset;
+        this.commit();
+      },
+    }, t('Centrar nombre'));
+    return h(
+      'div',
+      {},
+      buildForm(item, fields, live, this.itemFormCommit, { defaults: () => newRegion([], '', continent), id: 'region' }),
+      h('div', { class: 'row muted small' }, h('span', { text: t('Arrastra el nombre en el mapa para moverlo.') }), centre),
+    );
   }
 
   /** Live numbers (distance, duration, area) of the selected item. */
