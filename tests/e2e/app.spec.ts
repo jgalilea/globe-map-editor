@@ -299,6 +299,47 @@ test.describe('globo', () => {
     expect(errors).toEqual([]);
   });
 
+  test('arrastrar el globo lo dibuja una sola vez por fotograma', async ({ page }) => {
+    await openApp(page);
+    await page.getByTestId('view-globe').click();
+    await expect(page.getByTestId('globe-canvas')).toBeVisible();
+    // Count drawn globes and browser frames side by side.
+    await page.evaluate(() => {
+      const w = window as any;
+      const g = w.__app.globe;
+      w.__renders = 0;
+      w.__ticks = 0;
+      const draw = g.renderNow.bind(g);
+      g.renderNow = () => {
+        w.__renders++;
+        draw();
+      };
+      const tick = () => {
+        w.__ticks++;
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    const before = await appState<number>(page, 'app.globe.controls.getAzimuthalAngle()');
+    const box = (await page.getByTestId('globe-view').boundingBox())!;
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
+    await page.mouse.move(cx - 100, cy);
+    await page.mouse.down();
+    for (let i = 1; i <= 20; i++) {
+      await page.mouse.move(cx - 100 + i * 10, cy);
+      await page.waitForTimeout(16);
+    }
+    await page.mouse.up();
+    // It glides to a stop, then stops drawing.
+    await page.waitForTimeout(1500);
+    const { renders, ticks } = await page.evaluate(() => ({ renders: (window as any).__renders, ticks: (window as any).__ticks }));
+    // Each moving camera used to start one more drawing loop: dozens of draws per frame by the end.
+    expect(renders).toBeGreaterThan(5);
+    expect(renders).toBeLessThanOrEqual(ticks + 1);
+    expect(await appState<number>(page, 'app.globe.controls.getAzimuthalAngle()')).toBeLessThan(before - 0.3);
+  });
+
   test('dibuja una ruta sobre el globo', async ({ page }) => {
     await openApp(page);
     await page.getByTestId('view-globe').click();

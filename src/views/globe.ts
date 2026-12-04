@@ -53,6 +53,33 @@ function globePixelRatio(): number {
 /** The planet in its own space: the ray is intersected with it exactly. */
 const UNIT_SPHERE = new THREE.Sphere(new THREE.Vector3(), 1);
 
+/**
+ * Orbit controls that move the camera once per frame while a finger or the mouse drags.
+ * OrbitControls calls update() on every pointer event, so the camera moved whenever an event
+ * arrived: a frame with two events jumped, a frame with none stood still. During a gesture the
+ * events now only add up the motion, and the globe's loop applies it with step(), where the
+ * damping evens it out. Outside a gesture update() works as usual (reset view, tests).
+ */
+class FrameOrbitControls extends OrbitControls {
+  private dragging = false;
+
+  constructor(camera: THREE.Camera, element: HTMLElement) {
+    super(camera, element);
+    this.addEventListener('start', () => (this.dragging = true));
+    this.addEventListener('end', () => (this.dragging = false));
+  }
+
+  override update(deltaTime?: number | null): boolean {
+    return this.dragging ? false : super.update(deltaTime);
+  }
+
+  /** Moves the camera for this frame: quickly towards the finger, then gliding to a stop. */
+  step(): boolean {
+    this.dampingFactor = this.dragging ? 0.25 : 0.12;
+    return super.update();
+  }
+}
+
 export interface GlobeScene {
   scene: THREE.Scene;
   tiltGroup: THREE.Group;
@@ -188,7 +215,7 @@ export class GlobeView implements MapView {
   readonly element: HTMLElement;
   readonly renderer: THREE.WebGLRenderer;
   readonly camera: THREE.PerspectiveCamera;
-  readonly controls: OrbitControls;
+  readonly controls: FrameOrbitControls;
   readonly texture: THREE.CanvasTexture;
   readonly globe: GlobeScene;
   readonly settings: GlobeSettings = defaultGlobeSettings();
@@ -227,10 +254,9 @@ export class GlobeView implements MapView {
     this.globe = buildGlobeScene(this.texture, this.camera);
     this.globe.apply(this.settings);
 
-    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls = new FrameOrbitControls(this.camera, this.renderer.domElement);
     this.controls.enablePan = false;
     this.controls.enableDamping = true;
-    this.controls.dampingFactor = 0.12;
     this.controls.rotateSpeed = 0.55;
     this.controls.minDistance = 1.25;
     this.controls.maxDistance = 9;
@@ -300,17 +326,23 @@ export class GlobeView implements MapView {
   private interacting = false;
 
   private loop = (time: number): void => {
-    this.frame = 0;
-    if (!this.active) return;
+    if (!this.active) {
+      this.frame = 0;
+      return;
+    }
+    // `frame` stays set until the end, so requestRender() is a no-op in here. controls.step()
+    // fires 'change' whenever the camera moves: if that started a second loop, every frame of a
+    // drag would add one more, and the globe would be drawn dozens of times per frame.
     // Steps measured with the frame's own timestamp, not with the moment this code happens to run:
     // every frame then turns the planet by an even amount, and the spin does not judder.
     const dt = this.last ? Math.min(0.1, Math.max(0, time - this.last) / 1000) : 0;
     this.last = time;
     if (this.settings.autoRotate) this.globe.spinGroup.rotation.y += this.settings.spinSpeed * DEG * dt;
-    const moving = this.controls.update(); // true while damping is still easing the camera
+    const moving = this.controls.step(); // true while damping is still easing the camera
     this.renderNow();
-    if (this.settings.autoRotate || moving || this.interacting) this.frame = requestAnimationFrame(this.loop);
-    else this.last = 0;
+    const again = this.settings.autoRotate || moving || this.interacting;
+    this.frame = again ? requestAnimationFrame(this.loop) : 0;
+    if (!again) this.last = 0;
   };
 
   renderNow(): void {
