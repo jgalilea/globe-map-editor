@@ -524,6 +524,30 @@ function str(x: unknown, fallback: string, max: number = LIMITS.name): string {
   return (typeof x === 'string' ? x : fallback).slice(0, max);
 }
 
+/** Colours as the app writes them: hex, rgb()/hsl() with plain numbers, or a colour name. */
+const COLOUR_RE = /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgb|hsl)a?\([\d\s.,%/+-]+\)|[a-z]{3,20})$/i;
+
+/**
+ * A colour, or the default. Colours go into the exported SVG and into style attributes:
+ * anything else (";", ":", "url(") could carry other CSS, so it is not accepted.
+ */
+function colour(x: unknown, fallback: string): string {
+  const c = typeof x === 'string' ? x.trim() : '';
+  return c.length <= LIMITS.short && COLOUR_RE.test(c) ? c : fallback;
+}
+
+/** CSS font lists: family names, quotes, commas and spaces only (same reason as colours). */
+const FONT_RE = /^[\p{L}\p{N} ,'"_-]+$/u;
+
+function fontList(x: unknown, fallback: string): string {
+  return typeof x === 'string' && x.length <= LIMITS.short && FONT_RE.test(x) ? x : fallback;
+}
+
+/** Only an embedded raster image: no remote URL (privacy) and no SVG (scripts). */
+export function safeImageUrl(x: unknown): string | null {
+  return typeof x === 'string' && /^data:image\/(png|jpeg|webp|gif|bmp|avif);base64,/i.test(x) ? x : null;
+}
+
 function bool(x: unknown, fallback: boolean): boolean {
   return typeof x === 'boolean' ? x : fallback;
 }
@@ -581,9 +605,9 @@ function parseItem(raw: unknown): Item | null {
       v: rng(raw.v, 0.5, 0, 1),
       text: str(raw.text, d.text, LIMITS.text),
       size: rng(raw.size, d.size, 4, 400),
-      color: str(raw.color, d.color, LIMITS.short),
-      halo: str(raw.halo, d.halo, LIMITS.short),
-      font: str(raw.font, d.font, LIMITS.short),
+      color: colour(raw.color, d.color),
+      halo: colour(raw.halo, d.halo),
+      font: fontList(raw.font, d.font),
       bold: bool(raw.bold, d.bold),
       italic: bool(raw.italic, d.italic),
       uppercase: bool(raw.uppercase, d.uppercase),
@@ -604,7 +628,7 @@ function parseItem(raw: unknown): Item | null {
       points,
       name: str(raw.name, d.name),
       smooth: bool(raw.smooth, d.smooth),
-      color: str(raw.color, d.color, LIMITS.short),
+      color: colour(raw.color, d.color),
       width: rng(raw.width, d.width, 0.5, 100),
       dash: oneOf(raw.dash, DASHES, d.dash),
       arrow: bool(raw.arrow, d.arrow),
@@ -626,16 +650,16 @@ function parseItem(raw: unknown): Item | null {
       points,
       name: str(raw.name, d.name),
       smooth: bool(raw.smooth, d.smooth),
-      fill: str(raw.fill, d.fill, LIMITS.short),
+      fill: colour(raw.fill, d.fill),
       fillOpacity: Math.min(1, Math.max(0, num(raw.fillOpacity, d.fillOpacity))),
-      stroke: str(raw.stroke, d.stroke, LIMITS.short),
+      stroke: colour(raw.stroke, d.stroke),
       strokeWidth: rng(raw.strokeWidth, d.strokeWidth, 0, 100),
       dash: oneOf(raw.dash, DASHES, d.dash),
       showName: bool(raw.showName, d.showName),
       showArea: bool(raw.showArea, d.showArea),
-      font: str(raw.font, d.font, LIMITS.short),
+      font: fontList(raw.font, d.font),
       labelSize: rng(raw.labelSize, d.labelSize, 4, 400),
-      labelColor: str(raw.labelColor, d.labelColor, LIMITS.short),
+      labelColor: colour(raw.labelColor, d.labelColor),
       labelOffset: parseOffset(raw.labelOffset),
     };
   }
@@ -660,10 +684,10 @@ function parseTitle(raw: unknown): TitleSettings {
     show: bool(raw.show, d.show),
     text: str(raw.text, d.text),
     subtitle: str(raw.subtitle, d.subtitle),
-    font: str(raw.font, d.font, LIMITS.short),
+    font: fontList(raw.font, d.font),
     size: rng(raw.size, d.size, 0.2, 5),
-    color: str(raw.color, d.color, LIMITS.short),
-    background: str(raw.background, d.background, LIMITS.short),
+    color: colour(raw.color, d.color),
+    background: colour(raw.background, d.background),
     backgroundOpacity: unit01(raw.backgroundOpacity, d.backgroundOpacity),
     frame: oneOf(raw.frame, FRAME_STYLES, d.frame),
     x: unit01(raw.x, d.x),
@@ -743,12 +767,12 @@ export function parseProject(input: unknown): Project {
       scaleBackground: bool(s.scaleBackground, d.scaleBackground),
       scalePosition: oneOf(s.scalePosition, SCALE_POSITIONS, d.scalePosition),
       scaleSize: Math.min(4, Math.max(0.3, num(s.scaleSize, d.scaleSize))),
-      scaleColor: str(s.scaleColor, d.scaleColor, LIMITS.short),
+      scaleColor: colour(s.scaleColor, d.scaleColor),
       scaleSegments: Math.round(Math.min(10, Math.max(1, num(s.scaleSegments, d.scaleSegments)))),
       scaleNote: bool(s.scaleNote, d.scaleNote),
       grid: bool(s.grid, d.grid),
       gridStep: (GRID_STEPS as readonly number[]).includes(Number(s.gridStep)) ? Number(s.gridStep) : d.gridStep,
-      gridColor: str(s.gridColor, d.gridColor, LIMITS.short),
+      gridColor: colour(s.gridColor, d.gridColor),
       gridOpacity: Math.min(1, Math.max(0.05, num(s.gridOpacity, d.gridOpacity))),
       gridLabels: bool(s.gridLabels, d.gridLabels),
       exportArea: parseArea(s.exportArea),
@@ -780,8 +804,7 @@ export function parseProjectFile(text: string): ProjectFile {
     throw new Error(t('El archivo no es JSON válido.'));
   }
   if (!isObj(raw) || raw.app !== 'globe-map-editor') throw new Error(t('El archivo no es un proyecto de Globe Map Editor.'));
-  // Only embedded raster images: no remote URLs (privacy) and no SVG (scripts).
-  const image = typeof raw.image === 'string' && /^data:image\/(png|jpeg|webp|gif|bmp|avif);base64,/i.test(raw.image) ? raw.image : null;
+  const image = safeImageUrl(raw.image);
   const seed = typeof raw.seed === 'number' && Number.isFinite(raw.seed) ? Math.floor(raw.seed) : null;
   return { app: 'globe-map-editor', project: parseProject(raw.project), image, seed };
 }

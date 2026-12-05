@@ -253,6 +253,16 @@ The app needs no server and calls no outside service, except for the Google Font
 
 Shared links (WhatsApp, Telegram, X, Discord…) show a preview image (`public/og-image.png`). To regenerate it and the icons after visual changes, run `npm run build && node scripts/generate-images.mjs`. If you publish at another URL, set `SITE_URL` when building.
 
+## Opening projects from others
+
+A `.globe.json` file shared by someone else is safe to open. Before anything from it is used:
+- every value is checked and limited (text lengths, number of points, items and layers, numbers within range), so a damaged or hostile file cannot freeze the page;
+- the map image is accepted only when embedded in the file as PNG, JPEG, WebP, GIF, BMP or AVIF: no links to other sites (they could tell someone that you opened it) and no SVG (it can carry scripts);
+- colours and font names are accepted only in the forms the app writes, so they cannot slip other CSS into the page or into an exported SVG;
+- nothing from the file is ever inserted as HTML.
+
+The published page also sends a Content-Security-Policy: it only runs its own code, and only contacts Google Fonts.
+
 ## Development
 
 Requires Node.js and npm.

@@ -21,6 +21,7 @@ import {
   itemStyle,
   parseProject,
   parseProjectFile,
+  safeImageUrl,
   serializeProjectFile,
   type ItemStyle,
   type Layer,
@@ -459,9 +460,13 @@ export class App implements EditorHost {
     this.toast(t('Proyecto cargado.'));
   }
 
-  /** Puts a project and its map on screen, as a fresh start of the undo history. */
+  /**
+   * Puts a project and its map on screen, as a fresh start of the undo history. Every way in
+   * (a file, the saved session, a saved version) comes here, so the image is checked here.
+   */
   async applyProjectFile(file: ProjectFile): Promise<void> {
-    if (file.image) await this.loadImageUrl(file.image, false);
+    const image = safeImageUrl(file.image);
+    if (image) await this.loadImageUrl(image, false);
     else this.generatePlanet(file.seed ?? 7, false);
     this.project = file.project;
     this.editor.selectedId = null;

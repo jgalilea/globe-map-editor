@@ -197,6 +197,28 @@ describe('límites al importar', () => {
     expect(file('data:image/svg+xml;base64,AAAA')).toBeNull();
     expect(file('https://example.com/x.png')).toBeNull();
   });
+
+  it('colores y fuentes: solo valores que no pueden llevar otro CSS (van al SVG exportado)', () => {
+    const label = (extra: Record<string, unknown>) =>
+      parseProject({ layers: [{ type: 'labels', items: [{ kind: 'label', u: 0.5, v: 0.5, text: 'A', ...extra }] }] }).layers[0].items[0] as LabelItem;
+    const d = newLabel(0, 0);
+    // What the app itself writes is kept.
+    for (const color of ['#1a2b3c', '#abc', '#1a2b3c80', 'rgba(10, 20, 30, 0.5)', 'hsl(200 50% 40%)', 'white']) expect(label({ color }).color).toBe(color);
+    for (const font of ['Georgia, serif', '"Cinzel", serif', "'Palatino Linotype', 'Book Antiqua', Palatino, serif"]) expect(label({ font }).font).toBe(font);
+    // Anything that could close the value and add a property, or load something, is replaced.
+    for (const color of ['red;background:url(https://evil.example/t)', 'url(x)', 'red" onload="x', 'expression(1)']) expect(label({ color }).color).toBe(d.color);
+    for (const font of ['x;background:url(//evil.example/t)', 'a}b{color:red', 'Arial\\3b x']) expect(label({ font }).font).toBe(d.font);
+    // Region, route, title and scale colours too.
+    const p = parseProject({
+      layers: [{ type: 'regions', items: [{ kind: 'region', points: [{ u: 0.1, v: 0.1 }, { u: 0.2, v: 0.1 }, { u: 0.2, v: 0.2 }], fill: 'url(#x)', stroke: '#123456', labelColor: ';' }] }],
+      settings: { scaleColor: 'x:y', gridColor: '#fff', title: { color: 'a;b', background: '#000', font: 'x(y)' } },
+    });
+    const r = p.layers[0].items[0];
+    expect(r.kind === 'region' && [r.fill, r.stroke, r.labelColor]).toEqual([newRegion([]).fill, '#123456', newRegion([]).labelColor]);
+    expect(p.settings.scaleColor).toBe(createProject().settings.scaleColor);
+    expect(p.settings.gridColor).toBe('#fff');
+    expect([p.settings.title.color, p.settings.title.background, p.settings.title.font]).toEqual([createProject().settings.title.color, '#000', createProject().settings.title.font]);
+  });
 });
 
 describe('zona para exportar', () => {
