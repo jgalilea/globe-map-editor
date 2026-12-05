@@ -262,6 +262,8 @@ test.describe('móvil pequeño (320 px)', () => {
       a.editor.addLabelAt({ u: 0.3, v: 0.4 }, 'Aldmere');
       a.shell.openDrawer('right');
     });
+    // The drawer slides in: measure once it is there.
+    await page.evaluate(() => Promise.all(document.getAnimations().filter((x) => x instanceof CSSTransition).map((x) => x.finished)));
     const text = page.getByTestId('label-text');
     await expect(text).toBeInViewport();
     const label = (await page.locator(`label[for="${await text.getAttribute('id')}"]`).boundingBox())!;
