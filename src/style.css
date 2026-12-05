@@ -605,6 +605,8 @@ aside.right {
 
 .tab {
   flex: 1;
+  /* In a narrow drawer the tabs give way (their text ends in "…" at worst), never the close button. */
+  min-width: 0;
   background: transparent;
   border: none;
   border-bottom: 2px solid transparent;
@@ -622,6 +624,16 @@ aside.right {
 .tab.active {
   color: var(--text);
   border-bottom-color: var(--accent);
+}
+
+.tab .btn-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tab svg.ti,
+.tabs .drawer-close {
+  flex: none;
 }
 
 .tab.active svg.ti {
@@ -2204,6 +2216,19 @@ button.danger-solid:hover:not(:disabled) {
 @media (max-width: 380px) {
   .topbar {
     gap: 4px;
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+
+  /* Room for both tab names and the close button in a 280 px drawer. */
+  .tabs {
+    gap: 2px;
+    padding: 0 4px;
+  }
+
+  .tab {
+    /* Shared out by the length of each name, not in equal halves. */
+    flex: 1 1 auto;
     padding-left: 4px;
     padding-right: 4px;
   }
