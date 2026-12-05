@@ -1,13 +1,19 @@
-import { t } from './i18n';
-import type { UV, XY } from './geo';
-import { clampV, densify, distToSegment, pathLength, pointInPolygon, polygonArea, polygonCentroid, samplePath, unwrapNear, uvDistance, wrapU } from './geo';
-import type { Item, LabelPreset, Project, RegionItem } from './model';
-import { addItem, cloneItems, findItem, findLayer, newLabel, newRegion, newRoute, targetLayerFor } from './model';
-import { REFERENCE_WIDTH, measureLabel, measureRegionLabel, regionLabelAt } from './render';
-import { formatArea, formatDistance, resolveUnit } from './units';
-import type { Bounds, MapView } from './views/types';
-import type { Frame } from './render';
-import { DEFAULT_WAND, wandRegion, type Pixels, type WandOptions } from './wand';
+/**
+ * The editor: tools, selection, drawing and dragging on either view. What it changes goes to
+ * the project through its host (the app), which keeps the undo history and redraws.
+ */
+import { t } from '../i18n';
+import type { UV, XY } from '../geo';
+import { clampV, densify, distToSegment, pathLength, pointInPolygon, polygonArea, polygonCentroid, samplePath, unwrapNear, uvDistance, wrapU } from '../geo';
+import type { Item, LabelPreset, Project, RegionItem } from '../model';
+import { addItem, cloneItems, findItem, findLayer, newLabel, newRegion, newRoute, targetLayerFor } from '../model';
+import { REFERENCE_WIDTH, measureLabel, measureRegionLabel, regionLabelAt, type Frame } from '../render';
+import { formatArea, formatDistance, resolveUnit } from '../units';
+import type { MapView } from '../views/types';
+import { DEFAULT_WAND, wandRegion, type Pixels, type WandOptions } from '../wand';
+import { groupCentre, moveItem } from './geometry';
+import { SELECT_COLOR, drawDraft, drawExportArea, drawHandles, drawPointerText, drawSelectionRect, drawSnapRing, strokeScreen } from './overlay';
+import { findSnap, screenScale, traceBetween, type Snap } from './snap';
 
 /** `area`: choosing the part of the map to export (not in the toolbar; from the Export menu). */
 export type Tool = 'select' | 'label' | 'route' | 'region' | 'wand' | 'measure' | 'area';
@@ -59,19 +65,6 @@ interface Drag {
   deco?: { id: 'title' | 'legend'; frame: Frame; x: number; y: number; px: number; py: number };
 }
 
-/**
- * A point of another route or region that a new or dragged point sticks to: vertex `index`
- * (t = 0) or the edge from `index` to the next vertex, `t` of the way along.
- */
-export interface Snap {
-  id: string;
-  index: number;
-  t: number;
-  at: UV;
-  /** Where it is on screen (for the marker). */
-  screen: XY;
-}
-
 /** What Ctrl+C keeps: plain copies of the items and the layer each came from. */
 export interface Clipboard {
   items: Item[];
@@ -91,9 +84,6 @@ const TOUCH_HIT_R = 22;
 const TOUCH_CLICK_SLOP = 12;
 /** Touch and hold a vertex this long to delete it (the touch version of Alt+click). */
 const LONG_PRESS_MS = 600;
-/** How close (screen pixels) a point must be to another item's vertex or edge to stick to it. */
-const SNAP_R = 9;
-const TOUCH_SNAP_R = 16;
 
 export class Editor {
   tool: Tool = 'select';
@@ -412,134 +402,16 @@ export class Editor {
     this.host.redrawOverlay();
   }
 
-  /**
-   * The vertices of a route or region strictly between two points stuck to it, the shorter
-   * way round for a region.
-   */
+  /** The vertices of the route or region two stuck points are on, between them (see snap.ts). */
   traceBetween(a: Snap, b: Snap): UV[] {
     const item = findItem(this.project, a.id)?.item;
-    if (!item || item.kind === 'label' || a.id !== b.id) return [];
-    const pts = item.points;
-    const n = pts.length;
-    const pa = a.index + a.t;
-    const pb = b.index + b.t;
-    if (Math.abs(pa - pb) < 1e-9) return [];
-    const walk = (dir: 1 | -1): number[] => {
-      const out: number[] = [];
-      if (item.kind === 'route') {
-        if ((pb - pa) * dir < 0) return [];
-        for (let k = dir > 0 ? Math.floor(pa) + 1 : Math.ceil(pa) - 1; dir > 0 ? k < pb : k > pb; k += dir) out.push(k);
-        return out;
-      }
-      const end = dir > 0 ? (pb > pa ? pb : pb + n) : pb < pa ? pb : pb - n;
-      for (let k = dir > 0 ? Math.floor(pa) + 1 : Math.ceil(pa) - 1; dir > 0 ? k < end : k > end; k += dir) out.push(((k % n) + n) % n);
-      return out;
-    };
-    const length = (idx: number[]) => {
-      const path = [a.at, ...idx.map((k) => pts[k]), b.at];
-      let sum = 0;
-      for (let i = 1; i < path.length; i++) sum += Math.hypot(unwrapNear(path[i - 1], path[i]).u - path[i - 1].u, path[i].v - path[i - 1].v);
-      return sum;
-    };
-    const fwd = walk(1);
-    const bwd = walk(-1);
-    const best = item.kind === 'route' ? (fwd.length ? fwd : bwd) : length(fwd) <= length(bwd) ? fwd : bwd;
-    return best.map((k) => ({ ...pts[k] }));
+    return item && item.kind !== 'label' ? traceBetween(item, a, b) : [];
   }
 
-  /**
-   * The nearest vertex (or, failing that, edge) of a visible route or region within reach of
-   * a screen position. Locked layers count: they are what one usually draws against.
-   */
+  /** What a point at this screen position would stick to (see snap.ts). */
   findSnap(view: MapView, pos: XY, excludeId: string | null = null): Snap | null {
     if (!this.snapEnabled) return null;
-    const R = this.coarse ? TOUCH_SNAP_R : SNAP_R;
-    let vertex: Snap | null = null;
-    let vd = R;
-    let edge: Snap | null = null;
-    let ed = R * 0.8;
-    // Only items whose box is within reach of the pointer are looked at closely (projecting
-    // every point on every move was slow on the globe with large wand regions).
-    const here = view.screenToUV(pos.x, pos.y);
-    if (!here) return null;
-    const k = this.screenScale(view, here) || 1;
-    const W = this.host.compositeWidth();
-    const reachV = (2 * R) / k / (W / 2);
-    const reachU = (2 * R) / k / W / Math.max(0.05, Math.cos((here.v - 0.5) * Math.PI));
-    const near = (pts: UV[]) => {
-      let u0 = Infinity;
-      let u1 = -Infinity;
-      let v0 = Infinity;
-      let v1 = -Infinity;
-      const ref = pts[0];
-      for (const p of pts) {
-        const u = unwrapNear(ref, p).u;
-        if (u < u0) u0 = u;
-        if (u > u1) u1 = u;
-        if (p.v < v0) v0 = p.v;
-        if (p.v > v1) v1 = p.v;
-      }
-      if (here.v < v0 - reachV || here.v > v1 + reachV) return false;
-      const hu = unwrapNear({ u: (u0 + u1) / 2, v: here.v }, here).u;
-      return u1 - u0 > 0.9 || (hu >= u0 - reachU && hu <= u1 + reachU);
-    };
-    const saved = this.copy;
-    // On the globe a straight edge on the map is curved on screen: test it in short pieces.
-    const pieces = (a: UV, b: UV) => (view.kind === 'globe' ? Math.max(1, Math.ceil(Math.hypot(b.u - a.u, b.v - a.v) / 0.01)) : 1);
-    try {
-      for (const layer of this.project.layers) {
-        if (!layer.visible || layer.type === 'labels') continue;
-        for (const item of layer.items) {
-          if (item.kind === 'label' || item.id === excludeId || !near(item.points)) continue;
-          const pts = item.points;
-          const n = pts.length;
-          const ref = pts[0].u;
-          const segs = item.kind === 'region' ? n : n - 1;
-          for (const c of view.copies()) {
-            this.copy = c;
-            const scr = pts.map((p) => this.scr(view, p, ref));
-            for (let i = 0; i < n; i++) {
-              const s = scr[i];
-              if (!s) continue;
-              const d = Math.hypot(s.x - pos.x, s.y - pos.y);
-              if (d < vd) {
-                vd = d;
-                vertex = { id: item.id, index: i, t: 0, at: { ...pts[i] }, screen: s };
-              }
-            }
-            if (vertex) continue;
-            for (let i = 0; i < segs; i++) {
-              const a = pts[i];
-              const b = unwrapNear(a, pts[(i + 1) % n]);
-              const m = pieces(a, b);
-              let prev = m === 1 ? scr[i] : this.scr(view, a, ref);
-              for (let j = 0; j < m; j++) {
-                const t1 = (j + 1) / m;
-                const next = m === 1 ? this.scr(view, pts[(i + 1) % n], ref) : this.scr(view, { u: a.u + (b.u - a.u) * t1, v: a.v + (b.v - a.v) * t1 }, ref);
-                if (prev && next) {
-                  const dx = next.x - prev.x;
-                  const dy = next.y - prev.y;
-                  const len2 = dx * dx + dy * dy;
-                  const tt = len2 ? Math.max(0, Math.min(1, ((pos.x - prev.x) * dx + (pos.y - prev.y) * dy) / len2)) : 0;
-                  const x = prev.x + dx * tt;
-                  const y = prev.y + dy * tt;
-                  const d = Math.hypot(x - pos.x, y - pos.y);
-                  const t = (j + tt) / m;
-                  if (d < ed && t > 1e-6 && t < 1 - 1e-6) {
-                    ed = d;
-                    edge = { id: item.id, index: i, t, at: { u: a.u + (b.u - a.u) * t, v: a.v + (b.v - a.v) * t }, screen: { x, y } };
-                  }
-                }
-                prev = next;
-              }
-            }
-          }
-        }
-      }
-    } finally {
-      this.copy = saved;
-    }
-    return vertex ?? edge;
+    return findSnap(view, pos, this.project.layers, { touch: this.coarse, mapWidth: this.host.compositeWidth(), copy: this.copy, excludeId });
   }
 
   /**
@@ -664,12 +536,7 @@ export class Editor {
 
   /** Map pixels → screen pixels around a point (works for both views). */
   private screenScale(view: MapView, p: UV): number {
-    const a = this.scr(view, p, p.u);
-    const q = { u: p.u, v: p.v < 0.5 ? p.v + 0.004 : p.v - 0.004 };
-    const b = this.scr(view, q, p.u);
-    if (!a || !b) return 0;
-    const W = this.host.compositeWidth();
-    return Math.hypot(a.x - b.x, a.y - b.y) / (0.004 * (W / 2));
+    return screenScale(view, p, this.host.compositeWidth(), this.copy);
   }
 
   private screenPath(view: MapView, pts: UV[], refU: number): Array<XY | null> {
@@ -814,12 +681,7 @@ export class Editor {
     this.down = { x: pos.x, y: pos.y, view, id: e.pointerId };
     if (this.tool === 'area' && view.kind === 'flat') {
       this.drag = { kind: 'box', itemId: '', index: 0, startUV: { u: 0, v: 0 }, original: [], inserted: false, moved: false, box: { x0: pos.x, y0: pos.y, x1: pos.x, y1: pos.y } };
-      view.setNavigationEnabled(false);
-      try {
-        view.element.setPointerCapture(e.pointerId);
-      } catch {
-        /* synthetic events */
-      }
+      this.grab(view, e);
       return;
     }
     if (this.tool !== 'select') return;
@@ -827,12 +689,7 @@ export class Editor {
     const deco = e.shiftKey ? null : this.host.decorationAt(view, pos);
     if (deco) {
       this.drag = { kind: 'deco', itemId: '', index: 0, startUV: { u: 0, v: 0 }, original: [], inserted: false, moved: false, deco: { ...deco, px: pos.x, py: pos.y } };
-      view.setNavigationEnabled(false);
-      try {
-        view.element.setPointerCapture(e.pointerId);
-      } catch {
-        /* synthetic events */
-      }
+      this.grab(view, e);
       return;
     }
     const uv = view.screenToUV(pos.x, pos.y);
@@ -853,12 +710,7 @@ export class Editor {
     // Shift (or the touch "add" mode) on an empty spot: a selection rectangle.
     if ((e.shiftKey || this.additive) && !this.hitItem(view, pos, uv)) {
       this.drag = { kind: 'box', itemId: '', index: 0, startUV: uv ?? { u: 0, v: 0 }, original: [], inserted: false, moved: false, box: { x0: pos.x, y0: pos.y, x1: pos.x, y1: pos.y } };
-      view.setNavigationEnabled(false);
-      try {
-        view.element.setPointerCapture(e.pointerId);
-      } catch {
-        /* synthetic events */
-      }
+      this.grab(view, e);
       return;
     }
     if (e.shiftKey) return;
@@ -894,6 +746,16 @@ export class Editor {
     }
   }
 
+  /** The map stops panning and this pointer's moves come here, even off the map, until it is let go. */
+  private grab(view: MapView, e: PointerEvent): void {
+    view.setNavigationEnabled(false);
+    try {
+      view.element.setPointerCapture(e.pointerId);
+    } catch {
+      /* not every pointer can be captured (synthetic events in tests) */
+    }
+  }
+
   private startDrag(view: MapView, e: PointerEvent, d: Pick<Drag, 'kind' | 'itemId' | 'index' | 'startUV'>): void {
     const item = findItem(this.project, d.itemId)?.item;
     if (!item) return;
@@ -909,12 +771,7 @@ export class Editor {
     const original =
       item.kind === 'label' ? [{ u: item.u, v: item.v }] : d.kind === 'name' && item.kind === 'region' ? [regionLabelAt(item)] : item.points.map((p) => ({ ...p }));
     this.drag = { ...d, original, inserted: false, moved: false, group };
-    view.setNavigationEnabled(false);
-    try {
-      view.element.setPointerCapture(e.pointerId);
-    } catch {
-      /* not all elements support capture (e.g. synthetic events) */
-    }
+    this.grab(view, e);
   }
 
   private onMove(view: MapView, pos: XY, _e: PointerEvent): void {
@@ -1128,79 +985,19 @@ export class Editor {
     for (const c of view.copies()) {
       this.copy = c;
       for (const item of items) this.drawSelection(ctx, view, item, handles);
-      if (this.drawing.length) this.drawInProgress(ctx, view, this.drawing, this.tool === 'region', '#00e0ff');
+      if (this.drawing.length) this.drawInProgress(ctx, view, this.drawing, this.tool === 'region', SELECT_COLOR);
       if (this.measure.length) this.drawInProgress(ctx, view, this.measure, false, '#ffd400');
     }
     this.copy = saved;
     const area = this.project.settings.exportArea;
-    if (this.tool === 'area' && area && view.kind === 'flat' && !this.drag?.box) this.drawArea(ctx, view, area);
-    const hint = this.snapHint;
-    if (hint && hint.view === view) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(hint.snap.screen.x, hint.snap.screen.y, hint.snap.t ? 6 : 8, 0, Math.PI * 2);
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = 'rgba(0,0,0,0.6)';
-      ctx.stroke();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = '#ff3df2';
-      ctx.stroke();
-      ctx.restore();
-    }
-    const b = this.drag?.box;
-    if (b) {
-      ctx.save();
-      ctx.strokeStyle = '#00e0ff';
-      ctx.fillStyle = 'rgba(0,224,255,0.12)';
-      ctx.lineWidth = 1;
-      ctx.setLineDash([4, 3]);
-      const x = Math.min(b.x0, b.x1);
-      const y = Math.min(b.y0, b.y1);
-      ctx.fillRect(x, y, Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0));
-      ctx.strokeRect(x, y, Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0));
-      ctx.restore();
-    }
-  }
-
-  /** The export area: everything else darkened, and a dashed frame. */
-  private drawArea(ctx: CanvasRenderingContext2D, view: MapView, a: Bounds): void {
-    const rects: Array<[number, number, number, number]> = [];
-    for (const c of view.copies()) {
-      const p = view.uvToScreen({ u: a.u0, v: a.v0 }, a.u0, c);
-      const q = view.uvToScreen({ u: a.u1, v: a.v1 }, a.u0, c);
-      if (p && q) rects.push([p.x, p.y, q.x - p.x, q.y - p.y]);
-    }
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, 0, ctx.canvas.width, ctx.canvas.height);
-    for (const r of rects) ctx.rect(...r);
-    ctx.fillStyle = 'rgba(0,0,0,0.45)';
-    ctx.fill('evenodd');
-    ctx.strokeStyle = '#00e0ff';
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([6, 4]);
-    for (const r of rects) ctx.strokeRect(...r);
-    ctx.restore();
-  }
-
-  private strokeScreen(ctx: CanvasRenderingContext2D, scr: Array<XY | null>): void {
-    ctx.beginPath();
-    let pen = false;
-    for (const p of scr) {
-      if (!p) {
-        pen = false;
-        continue;
-      }
-      if (pen) ctx.lineTo(p.x, p.y);
-      else ctx.moveTo(p.x, p.y);
-      pen = true;
-    }
-    ctx.stroke();
+    if (this.tool === 'area' && area && view.kind === 'flat' && !this.drag?.box) drawExportArea(ctx, view, area);
+    if (this.snapHint?.view === view) drawSnapRing(ctx, this.snapHint.snap);
+    if (this.drag?.box) drawSelectionRect(ctx, this.drag.box);
   }
 
   private drawSelection(ctx: CanvasRenderingContext2D, view: MapView, item: Item, handles: boolean): void {
     ctx.save();
-    ctx.strokeStyle = '#00e0ff';
+    ctx.strokeStyle = SELECT_COLOR;
     ctx.lineWidth = 1.5;
     ctx.setLineDash([5, 4]);
     if (item.kind === 'label') {
@@ -1218,54 +1015,21 @@ export class Editor {
       const samples = samplePath(item.points, item.smooth, item.kind === 'region');
       ctx.setLineDash([]);
       ctx.globalAlpha = 0.5;
-      this.strokeScreen(ctx, this.screenPath(view, item.points.concat(item.kind === 'region' ? [item.points[0]] : []), item.points[0].u));
+      strokeScreen(ctx, this.screenPath(view, item.points.concat(item.kind === 'region' ? [item.points[0]] : []), item.points[0].u));
       ctx.globalAlpha = 1;
       ctx.setLineDash([5, 4]);
-      this.strokeScreen(ctx, this.screenPath(view, samples, item.points[0].u));
+      strokeScreen(ctx, this.screenPath(view, samples, item.points[0].u));
       // The name can be dragged: a box like a label's shows it.
       const box = item.kind === 'region' && handles ? this.regionNameBox(view, item) : null;
       if (box) ctx.strokeRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
     }
-    ctx.setLineDash([]);
-    if (!handles) {
-      ctx.restore();
-      return;
-    }
-    // Many vertices (e.g. from the magic wand): smaller handles, to keep it readable. The
-    // mid-points stay: dragging one is how a new point is added.
-    const dense = item.kind !== 'label' && item.points.length > 40;
-    for (const h of this.handlesFor(view, item)) {
-      // Labels are dragged by their whole box: a dot on the anchor would hide the symbol or text.
-      if (h.kind === 'label') continue;
-      ctx.beginPath();
-      if (dense) {
-        const mid = h.kind === 'mid';
-        ctx.arc(h.at.x, h.at.y, mid ? 2.5 : 3, 0, Math.PI * 2);
-        ctx.fillStyle = mid ? 'rgba(0,224,255,0.6)' : '#ffffff';
-        ctx.fill();
-        ctx.strokeStyle = mid ? '#00e0ff' : '#0077aa';
-        ctx.lineWidth = 1;
-        ctx.stroke();
-        continue;
-      }
-      const R = this.coarse ? TOUCH_HANDLE_R : HANDLE_R;
-      if (h.kind === 'mid') {
-        ctx.arc(h.at.x, h.at.y, R - 2.5, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(0,224,255,0.35)';
-        ctx.fill();
-        ctx.strokeStyle = '#00e0ff';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-      } else {
-        ctx.arc(h.at.x, h.at.y, R - 1, 0, Math.PI * 2);
-        ctx.fillStyle = '#ffffff';
-        ctx.fill();
-        ctx.strokeStyle = '#0077aa';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-      }
-    }
     ctx.restore();
+    if (!handles) return;
+    // Many vertices (e.g. from the magic wand): smaller handles, to keep it readable. The
+    // mid-points stay: dragging one is how a new point is added. Labels are dragged by their
+    // whole box: a dot on the anchor would hide the symbol or text.
+    const dense = item.kind !== 'label' && item.points.length > 40;
+    drawHandles(ctx, this.handlesFor(view, item).filter((h) => h.kind !== 'label'), this.coarse ? TOUCH_HANDLE_R : HANDLE_R, dense);
   }
 
   private drawInProgress(ctx: CanvasRenderingContext2D, view: MapView, pts: UV[], closed: boolean, color: string): void {
@@ -1276,26 +1040,7 @@ export class Editor {
     const hov = !h ? null : view.kind === 'flat' && !stuck ? { u: this.flatU(view, pts[pts.length - 1], h), v: h.v } : unwrapNear(pts[pts.length - 1], h);
     if (hov) all.push(hov);
     if (closed && all.length >= 3) all.push(pts[0]);
-    ctx.save();
-    ctx.lineWidth = 2.5;
-    ctx.strokeStyle = 'rgba(0,0,0,0.6)';
-    this.strokeScreen(ctx, this.screenPath(view, all, ref));
-    ctx.lineWidth = 1.5;
-    ctx.strokeStyle = color;
-    ctx.setLineDash([6, 4]);
-    this.strokeScreen(ctx, this.screenPath(view, all, ref));
-    ctx.setLineDash([]);
-    for (const p of pts) {
-      const s = this.scr(view, p, ref);
-      if (!s) continue;
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, 4.5, 0, Math.PI * 2);
-      ctx.fillStyle = color;
-      ctx.fill();
-      ctx.strokeStyle = '#000';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    }
+    drawDraft(ctx, this.screenPath(view, all, ref), pts.map((p) => this.scr(view, p, ref)), color);
     // Live distance next to the cursor.
     const R = this.project.settings.radiusKm;
     const unit = resolveUnit(this.project.settings);
@@ -1303,41 +1048,7 @@ export class Editor {
     if (this.copy === 0 && measurePts.length >= 2 && this.hover && this.hover.view === view) {
       let text = formatDistance(pathLength(measurePts, false, R), unit);
       if (closed && measurePts.length >= 3) text = formatArea(polygonArea(measurePts, R), unit);
-      ctx.font = 'bold 13px system-ui, sans-serif';
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = '#000';
-      ctx.fillStyle = color;
-      ctx.strokeText(text, this.hover.x + 14, this.hover.y - 10);
-      ctx.fillText(text, this.hover.x + 14, this.hover.y - 10);
+      drawPointerText(ctx, text, this.hover.x, this.hover.y, color);
     }
-    ctx.restore();
   }
-}
-
-/** Moves an item by (du, dv) map units, keeping its first point's u in [0, 1). */
-function moveItem(it: Item, du: number, dv: number): void {
-  if (it.kind === 'label') {
-    it.u = wrapU(it.u + du);
-    it.v = clampV(it.v + dv);
-    return;
-  }
-  it.points = it.points.map((o) => ({ u: o.u + du, v: clampV(o.v + dv) }));
-  const shift = Math.floor(it.points[0].u);
-  if (shift) for (const p of it.points) p.u -= shift;
-}
-
-/** Box around some items, unwrapped around the first point (null without items). */
-export function itemsBounds(items: Item[]): Bounds | null {
-  const pts = items.flatMap((i) => (i.kind === 'label' ? [{ u: i.u, v: i.v }] : i.points));
-  if (!pts.length) return null;
-  const ref = pts[0];
-  const us = pts.map((p) => unwrapNear(ref, p).u);
-  const vs = pts.map((p) => p.v);
-  return { u0: Math.min(...us), u1: Math.max(...us), v0: Math.min(...vs), v1: Math.max(...vs) };
-}
-
-/** Middle of the box around some items (for pasting them where the pointer is). */
-function groupCentre(items: Item[]): UV {
-  const b = itemsBounds(items)!;
-  return { u: (b.u0 + b.u1) / 2, v: (b.v0 + b.v1) / 2 };
 }

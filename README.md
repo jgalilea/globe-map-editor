@@ -291,9 +291,9 @@ Plain TypeScript and DOM, no UI framework. In `src/`:
 |---|---|
 | `main.ts` | Entry point: theme, language, the app, the offline service worker. |
 | `app.ts` | The `App`: the project and its map image, undo history, the composite (the map with every layer drawn on it), loading and saving. It builds the interface modules and tells them to refresh. |
-| `editor.ts` | Everything done with the pointer on the map: tools, selection, dragging, drawing, magnet. Talks to the app through the `EditorHost` interface. |
-| `model.ts` | The project's data, its defaults, and reading files safely (every value checked and limited). |
-| `render.ts`, `svg-export.ts` | Drawing the layers, scale bar, title and legend onto a canvas, or as SVG. |
+| `editor/` | Everything done with the pointer on the map: tools, selection, dragging, drawing (`editor.ts`, which talks to the app through the `EditorHost` interface); the magnet and border following (`snap.ts`); moving items (`geometry.ts`); what is drawn over the map while editing (`overlay.ts`). |
+| `model/` | The project's data, its defaults and the operations on it (`project.ts`); reading files safely, every value checked and limited (`parse.ts`). |
+| `render/`, `svg-export.ts` | Drawing onto a canvas: the map and its layers (`map.ts`), the title, legend and scale bar (`decorations.ts`), text with halos, spacing and curves (`text.ts`), shared pieces (`style.ts`). `svg-export.ts` records the same drawing as SVG. |
 | `views/` | The flat map (2D canvas) and the globe (three.js). |
 | `ui/` | The interface, one module per part: `topbar`, `toolbar`, `viewport`, `shell` (side panels, drawers, tabs), `layers-panel`, `props-panel`, `measure-panel`, `planet-panel`, `decorations-panel` (title and legend), `gif-panel`, `exports`, `versions-dialog`, `confirm` (the app's own confirmation dialog: the browser's `confirm()` is not used), `help`, `keyboard`. Each owns its elements and has a `refresh()`. |
 | `autosave.ts`, `backup.ts`, `versions.ts`, `storage.ts` | Keeping the work in the browser (IndexedDB), the backup reminders, saved versions. |

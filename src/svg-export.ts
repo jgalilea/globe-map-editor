@@ -6,8 +6,8 @@
  */
 import { googleFamily, googleFontCssUrl } from './fonts';
 import { pathCommands } from './map-icons';
-import type { Project } from './model';
-import { areaHeight, renderComposite, type MapArea } from './render';
+import type { Project, MapArea } from './model';
+import { areaHeight, renderComposite } from './render';
 
 type Matrix = [number, number, number, number, number, number];
 
