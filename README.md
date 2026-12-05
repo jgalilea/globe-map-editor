@@ -68,7 +68,7 @@ The **Flat** and **Globe** buttons switch views, and all tools work in both. On 
 Continents, regions or kingdoms, cities, capitals and seas, with font, size, colour, outline, letter spacing, rotation, **curve** (bent into an arc, up or down, for seas and mountain ranges) and symbol. Choose the **Name type** over the map before you click, or use the quick styles in its properties afterwards.
 
 - **Fonts**: the basic system fonts, a selection of [Google Fonts](https://fonts.google.com) suited to maps (fantasy and medieval, classic, science fiction, modern, handwritten), or any other Google font by typing its name. Fonts are downloaded from Google the first time they are used and kept for offline work. The app only contacts Google if you choose one of its fonts.
-- **Symbols**: a drop-down of icons grouped by theme. The themes are basic shapes (dot, star, square), fantasy and medieval (castle, sailboat, temple, dragon…), modern (city, ship, airport, factory…), science fiction (rocket, planet, UFO, satellite…), nature (forest, volcano, lake…), and map and general (port, lighthouse, bridge, shop…). There are 69 icons in total.
+- **Symbols**: a drop-down of icons grouped by theme. The themes are basic shapes (dot, star, square), fantasy and medieval (castle, sailboat, temple, dragon…), modern (city, ship, airport, factory…), science fiction (rocket, planet, UFO, satellite…), nature (forest, volcano, lake…), and map and general (port, lighthouse, bridge, shop…). There are 69 icons, plus the three basic shapes.
 
 ### Routes (R)
 
@@ -261,7 +261,7 @@ A `.globe.json` file shared by someone else is safe to open. Before anything fro
 - colours and font names are accepted only in the forms the app writes, so they cannot slip other CSS into the page or into an exported SVG;
 - nothing from the file is ever inserted as HTML.
 
-The published page also sends a Content-Security-Policy: it only runs its own code, and only contacts Google Fonts.
+The published page and the single offline file both carry a Content-Security-Policy: they only run their own code, and only contact Google Fonts.
 
 ## Development
 
