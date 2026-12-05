@@ -44,7 +44,7 @@ Open **<https://jgalilea.github.io/globe-map-editor/>**. There is nothing to ins
 
 ## The screen
 
-- **Top bar**: the world's name, the **File** menu and **Upload map** on the left; the tools, undo and redo in the middle; the **Export** menu, the theme, the language and **Help** (?) on the right.
+- **Top bar**: the world's name, the **File** menu and **Upload map** on the left; the tools, undo and redo in the middle; the **Export** menu, **Settings** (gear: theme and language) and **Help** (?) on the right.
 - **Left panel**: the layers and what each one holds.
 - **Map**: the **Flat** / **Globe** switch at the top left, with the options of the current tool below it (the name type, or the wand's tolerance); the map **Centre** and the button that fits the view at the top right; a one-line hint at the bottom.
 - **Right panel**, in two tabs:
@@ -192,9 +192,11 @@ On narrow screens (a phone, or a tablet in portrait):
 - In portrait, the flat map fills the height; drag sideways to see the rest.
 - In portrait, the globe fits the width of the screen, as it fits the height on a wide one.
 
-While you draw, **Finish**, **Last point** and **Cancel** buttons appear. They stand in for Enter, removing the last point and Esc.
+While you draw, **Finish**, **Last point** and **Cancel** buttons appear. They stand in for Enter, removing the last point and Esc. On the smallest phones (320 px wide) the last two show only their icon.
 
-Pinch to zoom and drag to move the map; two fingers move it while you draw or edit. Touch and hold a point to delete it. Control points are bigger when you use touch. A tablet in landscape shows all three panels, as on desktop; without a mouse, the active layer shows its move and delete buttons.
+Pinch to zoom and drag to move the map; two fingers move it while you draw or edit. Touch and hold a point to delete it.
+
+On any touch screen, whatever its size, buttons, boxes and control points are sized for a finger. A tablet in landscape shows all three panels, as on desktop; without a mouse, the active layer shows its move and delete buttons, on a line of their own when the panel is narrow. In a narrow drawer, each setting's name goes above its control so the control gets the whole width.
 
 <p align="center">
   <img src="docs/screenshots/phone.webp" alt="The editor on a phone: the map fills the screen, with buttons to open the layers and properties drawers, and the tools in a bar at the bottom." width="270">
@@ -231,7 +233,7 @@ The **Help** button (?) lists these, or the touch gestures on a phone or tablet.
 
 ## Languages
 
-The interface is available in **English** and **Spanish**. On first visit it follows the browser's language: Spanish for Spanish browsers, English for all others. You can change it in the menu in the top bar, and the choice is remembered. Changing language does not lose your work.
+The interface is available in **English** and **Spanish**. On first visit it follows the browser's language: Spanish for Spanish browsers, English for all others. You can change it in the **Settings** menu (gear) in the top bar, where each language appears under its own name, and the choice is remembered. Changing language does not lose your work.
 
 A language change also translates:
 - The text drawn on the map (scale, distances, durations).
@@ -240,7 +242,7 @@ A language change also translates:
 
 ## Light and dark theme
 
-The theme menu in the top bar (sun icon) offers **Automatic**, **Light** and **Dark**. Automatic is the default: it follows the light or dark setting of your device, and changes with it. A light or dark choice is remembered in this browser. The globe's space background is a setting of the globe (Planet tab), the same in both themes.
+The **Settings** menu in the top bar (gear) offers **Automatic**, **Light** and **Dark**. Automatic is the default: it follows the light or dark setting of your device, and changes with it. A light or dark choice is remembered in this browser. The globe's space background is a setting of the globe (Planet tab), the same in both themes.
 
 ## Offline use
 

@@ -53,8 +53,8 @@ export class Viewport {
       'div',
       { class: 'draw-actions', testid: 'draw-actions', hidden: true },
       this.drawFinish,
-      h('button', { testid: 'draw-undo', title: t('Quitar el último punto'), onclick: () => app.editor.undoPoint() }, ...withIcon('arrow-back-up', t('Último punto'))),
-      h('button', { testid: 'draw-cancel', onclick: () => app.editor.escape() }, ...withIcon('x', t('Cancelar'))),
+      h('button', { class: 'draw-secondary', testid: 'draw-undo', title: t('Quitar el último punto'), 'aria-label': t('Quitar el último punto'), onclick: () => app.editor.undoPoint() }, ...withIcon('arrow-back-up', t('Último punto'))),
+      h('button', { class: 'draw-secondary', testid: 'draw-cancel', title: t('Cancelar'), 'aria-label': t('Cancelar'), onclick: () => app.editor.escape() }, ...withIcon('x', t('Cancelar'))),
     );
 
     this.element = h(

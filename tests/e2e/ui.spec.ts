@@ -142,14 +142,21 @@ test('el tema es automático por defecto y se puede fijar claro u oscuro', async
   // Automatic: the system's light colours, with nothing saved.
   await expect(html).not.toHaveAttribute('data-theme');
   await expect(body).toHaveCSS('background-color', 'rgb(238, 241, 246)');
-  await expect(page.getByTestId('theme').locator('svg[data-icon="brightness-auto"]')).toHaveCount(1);
+  // The Settings menu ticks the current choice.
+  const themeChosen = async () => {
+    await page.getByTestId('settings').click();
+    const chosen = await page.getByTestId('settings-list').locator('[aria-checked="true"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
+    await page.keyboard.press('Escape');
+    return chosen;
+  };
+  expect(await themeChosen()).toEqual(['theme-auto', 'lang-es']);
   // And it follows the system when it changes.
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(body).toHaveCSS('background-color', 'rgb(11, 15, 23)');
   await expect.poll(mapBackground).toEqual([13, 17, 23]);
   // Light chosen: stays light on a dark system, after reloading too.
-  await page.getByTestId('theme').click();
-  await expect(page.getByTestId('theme-list').getByRole('menuitem')).toHaveText(['Automático', 'Claro', 'Oscuro']);
+  await page.getByTestId('settings').click();
+  await expect(page.getByTestId('settings-list').getByRole('menuitemradio')).toHaveText(['Automático', 'Claro', 'Oscuro', 'Español', 'English']);
   await page.getByTestId('theme-light').click();
   await expect(html).toHaveAttribute('data-theme', 'light');
   await expect(body).toHaveCSS('background-color', 'rgb(238, 241, 246)');
@@ -157,14 +164,14 @@ test('el tema es automático por defecto y se puede fijar claro u oscuro', async
   await page.reload();
   await page.waitForFunction(() => (window as any).__app?.isReady);
   await expect(html).toHaveAttribute('data-theme', 'light');
-  await expect(page.getByTestId('theme').locator('svg[data-icon="sun"]')).toHaveCount(1);
+  expect(await themeChosen()).toEqual(['theme-light', 'lang-es']);
   // Dark chosen on a light system.
   await page.emulateMedia({ colorScheme: 'light' });
-  await page.getByTestId('theme').click();
+  await page.getByTestId('settings').click();
   await page.getByTestId('theme-dark').click();
   await expect(body).toHaveCSS('background-color', 'rgb(11, 15, 23)');
   // Back to automatic: nothing saved, the system's colours again.
-  await page.getByTestId('theme').click();
+  await page.getByTestId('settings').click();
   await page.getByTestId('theme-auto').click();
   await expect(html).not.toHaveAttribute('data-theme');
   await expect(body).toHaveCSS('background-color', 'rgb(238, 241, 246)');

@@ -23,7 +23,7 @@ import {
   type RouteItem,
 } from '../model';
 import { TRAVEL_MODES, formatArea, formatDistance, formatDuration, formatNumber, resolveUnit, travelDays } from '../units';
-import { ITEM_ICONS, KIND_NAMES } from './common';
+import { ITEM_ICONS, KIND_NAMES, touchFirst } from './common';
 import { fontControl, markerControl } from './controls';
 
 const DASHES: Array<[string, string]> = [
@@ -110,14 +110,16 @@ export class PropsPanel {
 
   private empty(): HTMLElement {
     const clip = this.app.editor.clipboard;
+    // With a finger there is no Shift, and on a phone the tools are at the bottom.
+    const touch = touchFirst();
     return h(
       'div',
       { class: 'empty', testid: 'props-empty' },
       icon('click', 28),
       h('p', { class: 'empty-title', text: t('Nada seleccionado') }),
-      h('p', { class: 'muted', text: t('Haz clic en un nombre, una ruta o una región del mapa, o en la lista de capas, para editarlo.') }),
-      h('p', { class: 'muted', text: t('Para crear, elige Nombre, Ruta, Región o Varita en la barra superior.') }),
-      h('p', { class: 'muted', text: t('Mayús+clic o Mayús+arrastrar selecciona varios.') }),
+      h('p', { class: 'muted', text: touch ? t('Toca un nombre, una ruta o una región del mapa, o la lista de capas, para editarlo.') : t('Haz clic en un nombre, una ruta o una región del mapa, o en la lista de capas, para editarlo.') }),
+      h('p', { class: 'muted', text: t('Para crear, elige Nombre, Ruta, Región o Varita en la barra de herramientas.') }),
+      h('p', { class: 'muted', text: touch ? t('Para seleccionar varios, toca uno y pulsa «Seleccionar varios».') : t('Mayús+clic o Mayús+arrastrar selecciona varios.') }),
       clip ? h('button', { testid: 'paste', onclick: () => this.app.paste() }, ...withIcon('clipboard', clip.items.length === 1 ? t('Pegar') : t('Pegar ({0})', clip.items.length))) : '',
     );
   }

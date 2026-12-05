@@ -63,6 +63,7 @@ import brush from '@tabler/icons/outline/brush.svg?raw';
 import bulb from '@tabler/icons/outline/bulb.svg?raw';
 import paint from '@tabler/icons/outline/paint.svg?raw';
 import alertTriangle from '@tabler/icons/outline/alert-triangle.svg?raw';
+import settings from '@tabler/icons/outline/settings.svg?raw';
 
 const ICONS = {
   copy,
@@ -82,6 +83,7 @@ const ICONS = {
   bulb,
   paint,
   'alert-triangle': alertTriangle,
+  settings,
   'adjustments-horizontal': adjustmentsHorizontal,
   check,
   'stack-2': stack2,

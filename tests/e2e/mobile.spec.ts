@@ -205,6 +205,72 @@ test.describe('tablet', () => {
   });
 });
 
+test.describe('tablet en horizontal, con el dedo', () => {
+  test.use(device('iPad (gen 7) landscape'));
+
+  test('los controles tienen tamaño de dedo aunque la pantalla sea ancha', async ({ page }) => {
+    await openOn(page);
+    for (const id of ['tool-select', 'tool-route', 'undo', 'help', 'fit-view', 'layer-lock']) {
+      const box = (await page.getByTestId(id).first().boundingBox())!;
+      expect(Math.min(box.width, box.height), id).toBeGreaterThanOrEqual(36);
+    }
+    // The active layer's buttons go to their own line rather than squeeze its name.
+    const name = (await page.locator('[data-testid=layer].active [data-testid=layer-name]').boundingBox())!;
+    expect(name.width).toBeGreaterThan(90);
+    // The opacity row stays inside its card.
+    const inside = await page.evaluate(() => {
+      const card = document.querySelector('[data-testid=layer].active')!.getBoundingClientRect();
+      const lock = document.querySelector('[data-testid=layer].active [data-testid=layer-lock]')!.getBoundingClientRect();
+      return lock.right <= card.right;
+    });
+    expect(inside).toBe(true);
+  });
+});
+
+test.describe('móvil pequeño (320 px)', () => {
+  test.use(device('iPhone SE'));
+
+  /** Visible controls that stick out of the screen sideways. */
+  const outside = (page: Page) =>
+    page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('button, input, select')]
+        .filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && !el.closest('aside:not(.open)') && (r.left < 0 || r.right > innerWidth);
+        })
+        .map((el) => el.dataset.testid ?? el.tagName),
+    );
+
+  test('todo cabe en la pantalla: barra superior, herramientas, dibujo y propiedades', async ({ page }) => {
+    await openOn(page);
+    expect(await outside(page)).toEqual([]);
+    await expect(page.getByTestId('help')).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId('redo')).toBeInViewport({ ratio: 1 });
+    // Drawing a route: Finish, last point and cancel fit too.
+    await page.evaluate(() => {
+      const e = (window as any).__app.editor;
+      e.setTool('route');
+      e.addPoint({ u: 0.2, v: 0.5 });
+    });
+    await expect(page.getByTestId('draw-actions')).toBeVisible();
+    expect(await outside(page)).toEqual([]);
+    // In the narrow properties drawer, each setting's name goes above its control.
+    await page.evaluate(() => {
+      const a = (window as any).__app;
+      a.editor.cancelDrawing();
+      a.editor.setTool('select');
+      a.editor.addLabelAt({ u: 0.3, v: 0.4 }, 'Aldmere');
+      a.shell.openDrawer('right');
+    });
+    const text = page.getByTestId('label-text');
+    await expect(text).toBeInViewport();
+    const label = (await page.locator(`label[for="${await text.getAttribute('id')}"]`).boundingBox())!;
+    const input = (await text.boundingBox())!;
+    expect(label.y + label.height).toBeLessThanOrEqual(input.y + 1);
+    expect(await outside(page)).toEqual([]);
+  });
+});
+
 test('en escritorio no hay cajones ni botones táctiles', async ({ page }) => {
   await openOn(page);
   await expect(page.getByTestId('open-layers')).toBeHidden();

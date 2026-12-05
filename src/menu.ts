@@ -13,11 +13,18 @@ export interface MenuItem {
   hint?: string;
   testid?: string;
   title?: string;
+  /** One choice of several (theme, language): shown with a tick when it is the current one. */
+  checked?: boolean;
   onSelect: () => void;
 }
 
+/** The title of a group of choices. */
+export interface MenuHeading {
+  heading: string;
+}
+
 /** `null` draws a separator. */
-export type MenuEntry = MenuItem | null;
+export type MenuEntry = MenuItem | MenuHeading | null;
 
 let openMenu: { close: () => void } | null = null;
 
@@ -50,7 +57,7 @@ export function menuButton(content: Array<Node | string>, entries: MenuEntry[] |
     list.style.top = `${r.bottom + 6}px`;
     list.style.maxHeight = `${window.innerHeight - r.bottom - 16}px`;
   };
-  const items = () => [...(list?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];
+  const items = () => [...(list?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]') ?? [])];
 
   const open = () => {
     openMenu?.close();
@@ -61,16 +68,26 @@ export function menuButton(content: Array<Node | string>, entries: MenuEntry[] |
         list.append(h('div', { class: 'menu-sep', role: 'separator' }));
         continue;
       }
+      if ('heading' in entry) {
+        list.append(h('div', { class: 'menu-heading', role: 'presentation', text: entry.heading }));
+        continue;
+      }
+      const choice = entry.checked !== undefined;
       list.append(
         h('button', {
-          role: 'menuitem',
+          role: choice ? 'menuitemradio' : 'menuitem',
+          'aria-checked': choice ? String(entry.checked) : undefined,
           testid: entry.testid,
           title: entry.title,
           onclick: () => {
             close();
             entry.onSelect();
           },
-        }, entry.icon ? icon(entry.icon) : h('span', { class: 'menu-icon-space' }), h('span', { class: 'menu-label', text: entry.label }), entry.hint ? h('kbd', { text: entry.hint }) : null),
+        },
+        entry.icon ? icon(entry.icon) : h('span', { class: 'menu-icon-space' }),
+        h('span', { class: 'menu-label', text: entry.label }),
+        entry.hint ? h('kbd', { text: entry.hint }) : null,
+        entry.checked ? icon('check', 16) : null),
       );
     }
     list.addEventListener('keydown', (e) => {

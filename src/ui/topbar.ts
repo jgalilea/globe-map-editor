@@ -70,7 +70,7 @@ export class Topbar {
         this.projectInput,
       ),
       app.toolbar.element,
-      h('div', { class: 'topbar-end' }, exportMenu, this.themeMenu(), this.languageMenu(), help),
+      h('div', { class: 'topbar-end' }, exportMenu, this.settingsMenu(), help),
     );
   }
 
@@ -87,29 +87,24 @@ export class Topbar {
     if (await this.app.confirmReplaceImage()) this.imageInput.click();
   }
 
-  /** Light, dark or automatic (the system's) colours. The button shows the current choice. */
-  private themeMenu(): HTMLElement {
+  /**
+   * Settings, rarely changed, in one menu: light, dark or automatic (the system's) colours,
+   * and the interface language (each language under its own name, so anyone finds theirs).
+   */
+  private settingsMenu(): HTMLElement {
     const ICON: Record<Theme, IconName> = { auto: 'brightness-auto', light: 'sun', dark: 'moon' };
     const LABEL: Record<Theme, string> = { auto: t('Automático'), light: t('Claro'), dark: t('Oscuro') };
-    const button = menuButton(
-      [icon(ICON[getTheme()], 18)],
-      () => THEMES.map((th) => ({ label: LABEL[th], icon: th === getTheme() ? 'check' : undefined, testid: `theme-${th}`, onSelect: () => setTheme(th) })),
-      { testid: 'theme', title: t('Tema: claro, oscuro o automático'), class: 'theme' },
-    );
-    onThemeChange(() => {
-      button.querySelector('svg:not(.caret)')?.replaceWith(icon(ICON[getTheme()], 18));
-      this.app.flat.requestRender();
-    });
-    return button;
-  }
-
-  /** Interface language menu. Changing it keeps the work (autosave) and reloads the page. */
-  private languageMenu(): HTMLElement {
-    const current = getLang();
+    const lang = getLang();
+    onThemeChange(() => this.app.flat.requestRender());
     return menuButton(
-      [icon('language', 18), h('span', { class: 'lang-code', text: current.toUpperCase() })],
-      LANGS.map((l) => ({ label: l.name, icon: l.id === current ? 'check' : undefined, testid: `lang-${l.id}`, onSelect: () => void this.changeLanguage(l.id) })),
-      { testid: 'language', title: t('Idioma'), class: 'language' },
+      [icon('settings', 18)],
+      () => [
+        { heading: t('Tema') },
+        ...THEMES.map((th) => ({ label: LABEL[th], icon: ICON[th], checked: th === getTheme(), testid: `theme-${th}`, onSelect: () => setTheme(th) })),
+        { heading: t('Idioma') },
+        ...LANGS.map((l) => ({ label: l.name, icon: 'language' as const, checked: l.id === lang, testid: `lang-${l.id}`, onSelect: () => void this.changeLanguage(l.id) })),
+      ],
+      { testid: 'settings', title: t('Ajustes: tema e idioma'), class: 'settings' },
     );
   }
 

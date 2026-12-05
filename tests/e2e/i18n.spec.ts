@@ -25,7 +25,9 @@ test('la interfaz entera en inglés', async ({ browser }) => {
   await openApp(page);
   expect(await page.evaluate(() => document.documentElement.lang)).toBe('en');
   await expect(page.getByTestId('upload')).toHaveText('Upload map');
-  await expect(page.getByTestId('language')).toContainText('EN');
+  await page.getByTestId('settings').click();
+  await expect(page.getByTestId('lang-en')).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
   const leftovers: string[] = [];
   const check = async (where: string) => {
     for (const text of await visibleTexts(page)) {
@@ -37,7 +39,7 @@ test('la interfaz entera en inglés', async ({ browser }) => {
   };
   await check('start');
   // Every menu, the Planet tab with all its sections open, and the help.
-  for (const menu of ['file-menu', 'export-menu', 'add-layer', 'theme', 'language']) {
+  for (const menu of ['file-menu', 'export-menu', 'add-layer', 'settings']) {
     await page.getByTestId(menu).click();
     await check(menu);
     await page.keyboard.press('Escape');

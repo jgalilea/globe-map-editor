@@ -115,8 +115,8 @@ export async function planetPanel(page: Page, section?: 'Escala y unidades' | 'C
   if (!(await summary.evaluate((el) => (el.parentElement as HTMLDetailsElement).open))) await summary.click();
 }
 
-/** Chooses the interface language from the top-bar menu (the page reloads). */
+/** Chooses the interface language in the Settings menu (the page reloads). */
 export async function chooseLanguage(page: Page, lang: 'es' | 'en'): Promise<void> {
-  await page.getByTestId('language').click();
+  await page.getByTestId('settings').click();
   await page.getByTestId(`lang-${lang}`).click();
 }

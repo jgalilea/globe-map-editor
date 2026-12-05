@@ -419,12 +419,6 @@ button.reset.is-default {
   background: var(--panel-3);
 }
 
-.lang-code {
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-}
-
 /* ---------- Drop-down menus (File, Export, add layer) ---------- */
 
 .menu-button .caret {
@@ -445,7 +439,7 @@ button.reset.is-default {
   animation: pop 0.12s ease-out;
 }
 
-.menu [role='menuitem'] {
+.menu [role^='menuitem'] {
   display: flex;
   width: 100%;
   justify-content: flex-start;
@@ -457,14 +451,28 @@ button.reset.is-default {
   text-align: left;
 }
 
-.menu [role='menuitem']:hover,
-.menu [role='menuitem']:focus-visible {
+.menu [role^='menuitem']:hover,
+.menu [role^='menuitem']:focus-visible {
   background: var(--accent-soft);
   border-color: transparent;
   outline: none;
 }
 
-.menu [role='menuitem'] svg.ti {
+.menu [role^='menuitem'] svg.ti {
+  color: var(--muted);
+}
+
+/* The tick of the current choice. */
+.menu [aria-checked='true'] svg[data-icon='check'] {
+  color: var(--accent);
+}
+
+.menu-heading {
+  padding: 8px 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: var(--muted);
 }
 
@@ -504,6 +512,8 @@ main {
 }
 
 aside {
+  /* The forms inside adapt to the panel's width, not the screen's (see "Narrow panels"). */
+  container: panel / inline-size;
   background: var(--panel);
   overflow-y: auto;
   min-height: 0;
@@ -825,29 +835,62 @@ aside.right {
   }
 }
 
-/* Touch: no hover, so only the active layer shows its buttons (in place of its count). */
+/* Touch: no hover, so only the active layer shows its buttons (in place of its count). When
+   they leave the name too little room (a narrow side panel), they move to a line of their own. */
 @media (hover: none) {
   .layer:not(.active) .layer-actions,
   .layer.active .layer-type {
     display: none;
+  }
+
+  .layer.active .layer-head {
+    flex-wrap: wrap;
+  }
+
+  .layer.active .layer-head input[type='text'] {
+    flex: 1 1 96px;
+  }
+
+  .layer.active .layer-actions {
+    margin-left: auto;
   }
 }
 
 .layer-opts {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   padding: 0 8px 8px 12px;
+}
+
+.layer-opts > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .layer-opts input[type='range'] {
   flex: 1;
-  min-width: 30px;
+  min-width: 34px;
 }
 
 .layer-opts input.exact {
   width: 50px;
   flex: none;
+}
+
+.layer-opts > button {
+  flex: none;
+}
+
+/* At 100 % the reset button takes no room (the row is narrow); the lock stays at the end. */
+.layer-opts > button.reset.is-default {
+  display: none;
+}
+
+.layer-opts > .lock {
+  margin-left: auto;
 }
 
 .items {
@@ -948,10 +991,16 @@ aside.right {
   gap: 3px;
 }
 
+/* The same width with or without a unit ("°", "%", "°/s"), so the sliders line up. */
+.field .readout {
+  width: 86px;
+}
+
 .readout .unit {
   color: var(--muted);
   font-size: 11px;
-  min-width: 14px;
+  min-width: 0;
+  white-space: nowrap;
 }
 
 .info {
@@ -1527,13 +1576,18 @@ button.danger-solid:hover:not(:disabled) {
 
 .version-form {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin: 10px 0 14px;
 }
 
 .version-form input {
-  flex: 1;
+  flex: 1 1 200px;
   min-width: 0;
+}
+
+.version-form button {
+  flex: 1 0 auto;
 }
 
 .version-list {
@@ -1823,13 +1877,6 @@ button.danger-solid:hover:not(:disabled) {
     font-size: 14px;
   }
 
-  /* Text inputs at 16px: iOS does not zoom the page when they get focus. */
-  input,
-  select,
-  textarea {
-    font-size: 16px;
-  }
-
   /* Room at the bottom for the tool bar. */
   #app {
     padding-bottom: calc(58px + env(safe-area-inset-bottom, 0px));
@@ -1996,31 +2043,6 @@ button.danger-solid:hover:not(:disabled) {
     display: none;
   }
 
-  .draw-actions button {
-    min-height: 44px;
-  }
-
-  /* Bigger touch targets in the panels. */
-  .panel > summary,
-  .tab {
-    padding-top: 14px;
-    padding-bottom: 14px;
-  }
-
-  input[type='checkbox'] {
-    width: 20px;
-    height: 20px;
-  }
-
-  input[type='range'] {
-    min-height: 28px;
-  }
-
-  .layer-actions button.icon {
-    min-width: 34px;
-    min-height: 34px;
-  }
-
   .field,
   .field-text,
   .field-textarea,
@@ -2056,6 +2078,163 @@ button.danger-solid:hover:not(:disabled) {
     gap: 4px;
     padding-left: 4px;
     padding-right: 4px;
+  }
+}
+
+/* ---------- Touch screens: phones and tablets, in either orientation ----------
+ * Sizes for a finger, whatever the layout: a tablet in landscape has the desktop layout but
+ * no mouse. */
+
+@media (pointer: coarse) {
+  /* Text inputs at 16px: iOS does not zoom the page when they get focus. */
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  button {
+    min-height: 40px;
+  }
+
+  button.icon {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  button.small {
+    min-height: 36px;
+  }
+
+  button.reset {
+    min-width: 32px;
+    min-height: 32px;
+  }
+
+  input[type='text'],
+  input[type='number'],
+  select {
+    min-height: 40px;
+  }
+
+  input[type='color'] {
+    width: 52px;
+    height: 40px;
+  }
+
+  input[type='checkbox'] {
+    width: 22px;
+    height: 22px;
+  }
+
+  input[type='range'] {
+    min-height: 32px;
+  }
+
+  .field-checkbox {
+    min-height: 40px;
+  }
+
+  .panel > summary,
+  .tab {
+    padding-top: 14px;
+    padding-bottom: 14px;
+  }
+
+  .menu [role^='menuitem'] {
+    min-height: 44px;
+  }
+
+  .segmented > button {
+    min-width: 44px;
+    min-height: 40px;
+  }
+
+  .draw-actions button {
+    min-height: 44px;
+  }
+
+  .layer-actions button.icon {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .items li {
+    min-height: 40px;
+  }
+
+  .field .readout {
+    width: 92px;
+  }
+
+  /* The layer's opacity row is narrow: the number box is the easy control with a finger. */
+  .layer-opts input[type='range'] {
+    min-width: 24px;
+  }
+
+  .layer-opts > .lock {
+    min-width: 36px;
+  }
+}
+
+/* ---------- Narrow panels (e.g. a drawer on a 320 px phone) ----------
+ * The name of each setting goes above its control, which gets the whole width. */
+
+@container panel (max-width: 285px) {
+  .field,
+  .field-text,
+  .field-textarea,
+  .field-select,
+  .field-number,
+  .field-color,
+  .field-custom {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 4px 8px;
+  }
+
+  .field > label:first-child,
+  .field-custom .field-label {
+    grid-column: 1 / -1;
+    padding-top: 0;
+  }
+}
+
+/* ---------- Small phones (320–380 px wide) ---------- */
+
+@media (max-width: 380px) {
+  .topbar {
+    gap: 4px;
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+
+  .topbar-start,
+  .topbar-end {
+    gap: 2px;
+  }
+
+  .project-name {
+    min-width: 72px;
+    max-width: 112px;
+  }
+
+  .topbar button {
+    min-width: 38px;
+  }
+
+  .topbar-center {
+    gap: 2px;
+  }
+
+  .topbar-center .segmented > button {
+    min-width: 34px;
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  /* Only "Finish" keeps its word; the other two are clear as icons. */
+  .draw-actions .draw-secondary .btn-label {
+    display: none;
   }
 }
 
